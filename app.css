@@ -686,3 +686,15 @@ dialog.docview::backdrop { background: #000; }
 .pk-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .pk-thumb span { position: absolute; left: 4px; top: 4px; font-size: 11px; font-weight: 800; color: #fff; background: rgba(0,0,0,.55); border-radius: 6px; padding: 0 5px; }
 #pk-form textarea, #dl-form textarea { font-size: 15px; line-height: 1.45; }
+
+/* ---------- CIG Verified ---------- */
+.docbtn.verified-btn { border-color: color-mix(in srgb, var(--text) 35%, var(--line)); }
+.v-link input { font-size: 13px; margin-top: 10px; }
+.v-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.v-tile { position: relative; aspect-ratio: 1 / 1; border-radius: 12px; overflow: hidden; background: var(--surface-2); cursor: pointer; border: 2px solid transparent; opacity: .45; transition: opacity .15s; }
+.v-tile.on, .v-tile.tg { opacity: 1; border-color: var(--accent); }
+.v-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.v-mark { position: absolute; left: 6px; top: 6px; min-width: 22px; height: 22px; border-radius: 999px; background: var(--accent); color: var(--accent-text); font-size: 12px; font-weight: 800; display: grid; place-items: center; padding: 0 5px; }
+.v-mark:empty { display: none; }
+.v-tg { position: absolute; left: 4px; right: 4px; bottom: 4px; border: 0; border-radius: 8px; background: rgba(0,0,0,.6); color: #fff; font-size: 10.5px; font-weight: 700; padding: 4px 2px; cursor: pointer; }
+.v-tile.tg .v-tg { background: var(--accent); color: var(--accent-text); }

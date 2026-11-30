@@ -30,16 +30,42 @@ export default {
     const json = (body, status = 200) =>
       new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
+    const url = new URL(request.url);
+
+    // Public: a published CIG Verified record (anyone with the link / QR code may view it; read-only).
+    const pub = url.pathname.match(/^\/public\/verified\/(CIG-\d{4}-[A-Z0-9]{4,10})$/);
+    if (pub) {
+      const pcors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, OPTIONS" };
+      if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: pcors });
+      if (request.method !== "GET" || !env.BACKUP) return new Response(JSON.stringify({ error: "Not found." }), { status: 404, headers: { ...pcors, "Content-Type": "application/json" } });
+      const rec = await env.BACKUP.get("v:" + pub[1]);
+      return new Response(rec || JSON.stringify({ error: "This certificate doesn't exist or was removed." }), {
+        status: rec ? 200 : 404,
+        headers: { ...pcors, "Content-Type": "application/json", "Cache-Control": rec ? "public, max-age=300" : "no-store" },
+      });
+    }
+
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     if (!["GET", "PUT", "DELETE"].includes(request.method)) return json({ error: "Method not supported." }, 405);
     if (!env.ACCESS_CODE) return json({ error: "The helper has no ACCESS_CODE set yet. Add it in Cloudflare → Settings → Variables and Secrets." }, 500);
     if (request.headers.get("X-Access-Code") !== env.ACCESS_CODE) return json({ error: "Wrong access code." }, 401);
 
-    const url = new URL(request.url);
     if (url.pathname === "/ping") {
       return json({ ok: true, sources: { ebay: !!(env.EBAY_CLIENT_ID && env.EBAY_CLIENT_SECRET), watchcharts: !!env.WATCHCHARTS_KEY }, backup: !!env.BACKUP });
     }
     if (url.pathname.startsWith("/backup/")) return backup(request, env, url, json);
+    const ver = url.pathname.match(/^\/verified\/(CIG-\d{4}-[A-Z0-9]{4,10})$/);
+    if (ver) {
+      if (!env.BACKUP) return json({ error: "Storage isn't set up on the helper yet." }, 501);
+      if (request.method === "PUT") {
+        const body = await request.text();
+        if (!body || body.length > 20 * 1024 * 1024) return json({ error: "Record is empty or too large." }, 413);
+        try { JSON.parse(body); } catch { return json({ error: "Record isn't valid." }, 400); }
+        await env.BACKUP.put("v:" + ver[1], body);
+        return json({ ok: true });
+      }
+      if (request.method === "DELETE") { await env.BACKUP.delete("v:" + ver[1]); return json({ ok: true }); }
+    }
     if (request.method !== "GET") return json({ error: "Not found." }, 404);
     if (url.pathname !== "/lookup") return json({ error: "Not found." }, 404);
 

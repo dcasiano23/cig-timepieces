@@ -5,8 +5,8 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "2.4";
-  const WHATS_NEW = "New on each watch: Post kit for Marketplace and Send to dealers.";
+  const APP_VERSION = "2.5";
+  const WHATS_NEW = "CIG Verified: publish a certificate page and print a QR card for the buyer.";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -907,6 +907,7 @@
           <button class="docbtn" data-doc="purchase"><strong>Purchase agreement</strong><span>When you buy${w.buyFrom ? " from " + esc(w.buyFrom) : ""}</span></button>
           <button class="docbtn" data-doc="bill"><strong>Bill of sale</strong><span>${w.invoiceNo ? "Invoice " + esc(w.invoiceNo) : "When you sell"}${w.soldTo ? " to " + esc(w.soldTo) : ""}</span></button>
           <button class="docbtn" data-doc="thanks"><strong>Thank-you letter</strong><span>${w.soldTo ? "For " + esc(w.soldTo) : "For your client"}</span></button>
+          <button class="docbtn verified-btn" id="w-verified"><strong>✓ CIG Verified</strong><span>${w.verified ? "Published · " + esc(w.verified.id) : lastLocked(w) ? "Certificate + QR card for the buyer" : "Needs a signed-off pre-ship check"}</span></button>
           ${checks.length ? `<button class="docbtn" data-doc="report"><strong>Condition report</strong><span>From the ${lastLocked(w) ? "signed-off" : "draft"} pre-ship check</span></button>` : ""}
         </div>
         ${bizMissing ? `<p class="muted" style="font-size:13px;margin:8px 0 0">Add your address, phone, email and sale terms under <a href="#settings">Business</a> — they're printed on every document.</p>` : ""}
@@ -990,6 +991,7 @@
       $("#w-check", root).addEventListener("click", () => editCheck(w));
       $$("[data-check]", root).forEach((b) => b.addEventListener("click", () => editCheck(w, b.dataset.check)));
       $$("[data-doc]", root).forEach((b) => b.addEventListener("click", () => makeDoc(w, b.dataset.doc)));
+      $("#w-verified", root)?.addEventListener("click", () => openVerified(w));
       $("#w-sell", root)?.addEventListener("click", () => editWatch(w, { sell: true }));
       $("#w-edit", root).addEventListener("click", () => editWatch(w));
       $("#w-again", root).addEventListener("click", () => editWatch({ brand: w.brand, model: w.model, ref: w.ref, look: { ...(w.look || {}) } }));
@@ -1163,13 +1165,167 @@
     });
   }
 
+  /* ---------- CIG Verified: a public certificate page + QR card for the buyer ---------- */
+  const verifiedLink = (id) => new URL(`verified.html?id=${encodeURIComponent(id)}`, location.href).href;
+  function newCertId() {
+    const al = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", r = crypto.getRandomValues(new Uint8Array(6));
+    return `CIG-${new Date().getFullYear()}-${[...r].map((x) => al[x % al.length]).join("")}`;
+  }
+  async function publicPhoto(id) {
+    const rec = await mediaDB.get(id);
+    if (!rec?.data) return null;
+    return shrink(await (await fetch(rec.data)).blob(), 1400, 0.85);
+  }
+  function verifiedRecord(w, ck, id) {
+    const s = lookOf(w).spec, b = biz();
+    const groups = CHECK_GROUPS.map((g) => ({ title: g.title, items: g.items.map(([k, t]) => ({ label: t, value: ck.items?.[k] })).filter((it) => it.value === "pass" || it.value === "fail") })).filter((g) => g.items.length);
+    const all = groups.flatMap((g) => g.items);
+    return {
+      v: 1, id, published: new Date().toISOString(),
+      watch: {
+        brand: w.brand || "", model: w.model || "", ref: w.ref || "", year: w.year || "", caseInfo: w.caseInfo || "",
+        dial: CAT.DIALS[s.dial]?.label || "", strap: CAT.STRAPS[s.strap]?.label || "", condition: w.condition || "", set: w.set || "",
+        serialMasked: w.serial ? "••••" + String(w.serial).slice(-4) : "",
+      },
+      check: { verifiedAt: ck.completedAt, carrier: ck.carrier || "", rate: ck.rate || "", amplitude: ck.amplitude || "", beatError: ck.beatError || "", groups, passed: all.filter((i) => i.value === "pass").length, total: all.length },
+      business: { name: b.name || "CIG Timepieces", phone: b.phone || "", email: b.email || "", website: b.website || "", location: b.location || "" },
+    };
+  }
+
+  function openVerified(w) {
+    const ck = lastLocked(w);
+    const photos = orderedPhotos(w);
+    if (!ck) {
+      openSheet("CIG Verified", `<div class="note">CIG Verified shows the results of a <strong>signed-off pre-ship check</strong>. Run the pre-ship check on this watch and tap <em>Sign off &amp; lock</em>, then come back here.</div>
+        <div class="row-actions" style="margin-top:12px"><button type="button" class="btn primary" id="v-check">Start pre-ship check</button></div>`,
+        (root) => $("#v-check", root).addEventListener("click", () => editCheck(w)));
+      return;
+    }
+    if (!liveOn()) {
+      openSheet("CIG Verified", `<div class="note">CIG Verified publishes through your private helper. Connect it under <a href="#settings">Business → Live market data</a> first.</div>`);
+      return;
+    }
+    const v = w.verified || {};
+    const chosen = new Set(v.photoIds || photos.filter((m) => !m.checkId).slice(0, 8).map((m) => m.id));
+    let tg = v.tgId || photos.filter((m) => m.checkId === ck.id).at(-1)?.id || null;
+    if (tg) chosen.delete(tg);
+    openSheet(`CIG Verified — ${label(w)}`, `
+      ${v.id ? `<div class="okbox"><strong>Published.</strong> Certificate ${esc(v.id)} · updated ${esc(fmtWhen(v.publishedAt))}</div>
+        <div class="v-link"><input readonly value="${esc(verifiedLink(v.id))}" aria-label="Certificate link"></div>
+        <div class="row-actions" style="margin:8px 0 4px">
+          <a class="btn small" href="${esc(verifiedLink(v.id))}" target="_blank" rel="noopener">Open page</a>
+          <button type="button" class="btn small" id="v-copy">Copy link</button>
+          <button type="button" class="btn small primary" id="v-card">QR card (PDF)</button>
+        </div>`
+        : `<p class="muted" style="margin-top:0">Publish a certificate page for the buyer, with the photos you choose, the inspection results and your timegrapher reading. Then print the QR card for the box.</p>`}
+      <div class="section">
+        <h3>Photos to show (${photos.length ? "tap to include / leave out" : "none yet"})</h3>
+        ${photos.length ? `<div class="v-grid">${photos.map((m) => `<div class="v-tile" data-pid="${m.id}"><img src="${m.thumb}" alt=""><span class="v-mark"></span>
+          <button type="button" class="v-tg" data-tg="${m.id}">Timegrapher</button></div>`).join("")}</div>
+          <p class="muted" style="font-size:12px;margin:8px 0 0">Up to 8 photos. Tap <strong>Timegrapher</strong> on the photo of your timegrapher reading — it's shown next to the timing numbers.</p>`
+          : `<p class="muted">Add photos of the watch (and of the timegrapher) first.</p>`}
+      </div>
+      <div class="section"><h3>What the buyer sees</h3>
+        <p class="muted" style="margin:0;font-size:13px">Brand, model, reference, year, case, dial and bracelet, condition, box &amp; papers, the serial's last 4 characters only, the checks that passed, your timing numbers, the sign-off date and carrier, and your contact details from Business. <strong>Never</strong>: prices, costs, the buyer's name, tracking numbers or notes.</p></div>
+      <div class="row-actions section">
+        <button type="button" class="btn primary" id="v-publish">${v.id ? "Update certificate" : "Publish certificate"}</button>
+        ${v.id ? `<button type="button" class="btn danger" id="v-remove">Remove</button>` : ""}
+      </div>
+    `, (root) => {
+      const paint = () => $$(".v-tile", root).forEach((t) => {
+        const id = t.dataset.pid;
+        t.classList.toggle("on", chosen.has(id));
+        t.classList.toggle("tg", tg === id);
+        $(".v-mark", t).textContent = tg === id ? "⏱" : chosen.has(id) ? "✓" : "";
+      });
+      paint();
+      $$(".v-tile", root).forEach((t) => t.addEventListener("click", (e) => {
+        if (e.target.closest("[data-tg]")) return;
+        const id = t.dataset.pid;
+        if (tg === id) tg = null;
+        if (chosen.has(id)) chosen.delete(id);
+        else if (chosen.size >= 8) toast("Up to 8 photos.");
+        else chosen.add(id);
+        paint();
+      }));
+      $$("[data-tg]", root).forEach((b) => b.addEventListener("click", () => {
+        const id = b.dataset.tg;
+        tg = tg === id ? null : id;
+        chosen.delete(id);
+        paint();
+      }));
+      $("#v-copy", root)?.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(verifiedLink(v.id)); toast("Link copied"); } catch { toast("Select the link and copy it"); }
+      });
+      $("#v-card", root)?.addEventListener("click", () => verifiedCard(w, v.id));
+      $("#v-publish", root).addEventListener("click", async () => {
+        const id = v.id || newCertId();
+        busy("Publishing certificate…");
+        try {
+          const rec = verifiedRecord(w, ck, id);
+          const ids = photos.map((m) => m.id).filter((x) => chosen.has(x)).slice(0, 8);
+          rec.photos = (await Promise.all(ids.map(publicPhoto))).filter(Boolean);
+          rec.timegrapher = tg ? await publicPhoto(tg) : null;
+          const base = db.settings.helperUrl.replace(/\/+$/, "");
+          const res = await withTimeout(fetch(`${base}/verified/${id}`, { method: "PUT", headers: { "X-Access-Code": db.settings.helperCode, "Content-Type": "application/json" }, body: JSON.stringify(rec) }), 60000, null);
+          if (!res) throw new Error("the helper didn't answer in time");
+          const out = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(out.error || `helper error ${res.status}`);
+          w.verified = { id, publishedAt: rec.published, photoIds: ids, tgId: tg };
+          save(); busy(null); render();
+          toast(v.id ? "Certificate updated" : "Certificate published");
+          openVerified(w);
+        } catch (e) { busy(null); toast(`Couldn't publish: ${e.message}`); }
+      });
+      $("#v-remove", root)?.addEventListener("click", async () => {
+        if (!(await ask(`Remove certificate ${v.id}? Its link and QR code will stop working.`, { ok: "Remove", danger: true }))) return;
+        try {
+          const base = db.settings.helperUrl.replace(/\/+$/, "");
+          const res = await fetch(`${base}/verified/${v.id}`, { method: "DELETE", headers: { "X-Access-Code": db.settings.helperCode } });
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `helper error ${res.status}`);
+          delete w.verified; save(); render(); toast("Certificate removed"); openVerified(w);
+        } catch (e) { toast(`Couldn't remove: ${e.message}`); }
+      });
+    });
+  }
+
+  /* Printable QR card (3.5 × 2 in, business-card size) as a PDF. */
+  async function verifiedCard(w, id) {
+    busy("Making QR card…");
+    try {
+      const { JsPDF } = await pdfTools();
+      if (!window.qrcode) await loadScript("vendor/qrcode.js");
+      const logo = await blobToDataURL(await (await fetch("logo-silver.png")).blob());
+      const pdf = new JsPDF({ unit: "pt", format: [252, 144], orientation: "landscape" });
+      pdf.setFillColor(11, 11, 12); pdf.rect(0, 0, 252, 144, "F");
+      pdf.setDrawColor(70, 72, 76); pdf.setLineWidth(0.6); pdf.roundedRect(7, 7, 238, 130, 6, 6, "S");
+      pdf.addImage(logo, "PNG", 16, 18, 86, 54);
+      pdf.setTextColor(226, 229, 233); pdf.setFont("helvetica", "bold"); pdf.setFontSize(7.5);
+      pdf.text("✓  C I G   V E R I F I E D".replace("✓  ", ""), 16, 86);
+      pdf.setFont("times", "bold"); pdf.setFontSize(9.5); pdf.setTextColor(255, 255, 255);
+      pdf.text(["Inspected, tested & recorded", "before it left our hands."], 16, 99);
+      pdf.setFont("helvetica", "normal"); pdf.setFontSize(6); pdf.setTextColor(160, 165, 172);
+      pdf.text(["Scan to see this watch's inspection", "record and timegrapher reading."], 16, 121);
+      // QR code, drawn as crisp squares
+      const q = window.qrcode(0, "M"); q.addData(verifiedLink(id)); q.make();
+      const n = q.getModuleCount(), box = 92, x0 = 145, y0 = 18, cell = (box - 8) / n;
+      pdf.setFillColor(255, 255, 255); pdf.roundedRect(x0, y0, box, box + 14, 5, 5, "F");
+      pdf.setFillColor(17, 18, 20);
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) pdf.rect(x0 + 4 + c * cell, y0 + 4 + r * cell, cell + 0.05, cell + 0.05, "F");
+      pdf.setTextColor(17, 18, 20); pdf.setFont("helvetica", "bold"); pdf.setFontSize(6.5);
+      pdf.text(id, x0 + box / 2, y0 + box + 7, { align: "center" });
+      busy(null);
+      await sharePdfBlob(pdf.output("blob"), `CIG Verified card - ${id}.pdf`, `CIG Verified card ${id}`);
+    } catch (e) { busy(null); toast(`Couldn't make the card: ${e.message}`); }
+  }
+
   /* ---------- Pre-ship check ---------- */
 
   const CHECK_GROUPS = [
     { title: "Identity", items: [["serial", "Serial number matches case and papers"], ["ref", "Reference matches the papers"], ["config", "Dial and bracelet/strap match the papers"]] },
     { title: "Function", items: [["running", "Running and keeping time"], ["winding", "Winds smoothly by the crown"], ["setting", "Time-setting works, hands aligned"], ["date", "Date changes correctly"], ["chrono", "Chronograph starts, stops and resets"], ["bezel", "Bezel turns and clicks properly"], ["crown", "Crown screws down / seals"], ["wr", "Water-resistance tested"]] },
     { title: "Condition", items: [["crystal", "Crystal free of chips and cracks"], ["case", "Case and bracelet condition as described"], ["clasp", "Clasp closes and locks securely"], ["links", "Bracelet links / straps included as listed"]] },
-    { title: "Packing & shipping", items: [["accessories", "Box, papers, tags and accessories included as listed"], ["filmed", "Watch recorded running before packing"], ["packed", "Packed securely"], ["insured", "Shipped insured, signature required"]] },
+    { title: "Packing & shipping", items: [["accessories", "Box, papers, tags and accessories included as listed"], ["filmed", "Watch photographed & timed before packing"], ["packed", "Packed securely"], ["insured", "Shipped insured, signature required"]] },
   ];
   const ALL_ITEMS = CHECK_GROUPS.flatMap((g) => g.items.map(([k]) => k));
   const checkStats = (w, c) => {
@@ -1422,6 +1578,9 @@
     try { blob = await docToPdf(frame); }
     catch (e) { busy(null); toast(`Couldn't make the PDF: ${e.message}`); return; }
     busy(null);
+    await sharePdfBlob(blob, name, title);
+  }
+  async function sharePdfBlob(blob, name, title) {
     const file = new File([blob], name, { type: "application/pdf" });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       // A fresh tap is needed before the phone's Share menu can open.

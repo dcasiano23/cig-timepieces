@@ -1,6 +1,6 @@
 // Keeps CIG Timepieces working offline. Bump VERSION after changing any file.
-const VERSION = "cig-timepieces-v13";
-const FILES = ["./", "index.html", "app.css", "app.js", "catalog.js", "docs.js", "manifest.webmanifest", "icon-64.png", "icon-180.png", "logo-ink.png", "logo-silver.png", "icon-192.png", "icon-512.png", "vendor/html2canvas.min.js", "vendor/jspdf.umd.min.js"];
+const VERSION = "cig-timepieces-v14";
+const FILES = ["./", "index.html", "app.css", "app.js", "catalog.js", "docs.js", "manifest.webmanifest", "icon-64.png", "icon-180.png", "logo-ink.png", "logo-silver.png", "icon-192.png", "icon-512.png", "vendor/html2canvas.min.js", "vendor/jspdf.umd.min.js", "vendor/qrcode.js", "verified.html"];
 
 self.addEventListener("install", (e) => {
   // cache: "reload" skips the phone's 10-minute hold so the new version is stored fresh.
