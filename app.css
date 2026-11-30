@@ -692,12 +692,18 @@ dialog.docview::backdrop { background: #000; }
 .v-link input { font-size: 13px; margin-top: 10px; }
 .v-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
 .v-tile { position: relative; aspect-ratio: 1 / 1; border-radius: 12px; overflow: hidden; background: var(--surface-2); cursor: pointer; border: 2px solid transparent; opacity: .45; transition: opacity .15s; }
-.v-tile.on, .v-tile.tg { opacity: 1; border-color: var(--accent); }
+.v-tile.on { opacity: 1; border-color: var(--accent); }
 .v-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .v-mark { position: absolute; left: 6px; top: 6px; min-width: 22px; height: 22px; border-radius: 999px; background: var(--accent); color: var(--accent-text); font-size: 12px; font-weight: 800; display: grid; place-items: center; padding: 0 5px; }
 .v-mark:empty { display: none; }
-.v-tg { position: absolute; left: 4px; right: 4px; bottom: 4px; border: 0; border-radius: 8px; background: rgba(0,0,0,.6); color: #fff; font-size: 10.5px; font-weight: 700; padding: 4px 2px; cursor: pointer; }
-.v-tile.tg .v-tg { background: var(--accent); color: var(--accent-text); }
+.v-tile.is-tg::after { content: "Timegrapher"; position: absolute; left: 4px; right: 4px; bottom: 4px; border-radius: 8px; background: rgba(0,0,0,.6); color: #fff; font-size: 10.5px; font-weight: 700; padding: 3px 2px; text-align: center; }
+.v-tgrow { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+.v-tgpick { position: relative; flex: none; width: 76px; height: 76px; padding: 0; border-radius: 12px; overflow: hidden; border: 2px solid var(--line); background: var(--surface-2); color: var(--muted); font-weight: 700; font-size: 13px; cursor: pointer; opacity: .55; }
+.v-tgpick img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.v-tgpick .v-mark { display: none; }
+.v-tgpick[aria-pressed="true"] { opacity: 1; border-color: var(--accent); }
+.v-tgpick[aria-pressed="true"] .v-mark { display: grid; }
+.v-none[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
 
 /* timegrapher rate: + / − switch */
 .rate-row { display: flex; gap: 6px; align-items: stretch; }

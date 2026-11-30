@@ -5,8 +5,8 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "2.6";
-  const WHATS_NEW = "Timegrapher rate now has a + / − switch for fast or slow.";
+  const APP_VERSION = "2.7";
+  const WHATS_NEW = "CIG Verified: pick watch photos and your timegrapher photo in two separate steps.";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -1207,7 +1207,7 @@
     }
     const v = w.verified || {};
     const chosen = new Set(v.photoIds || photos.filter((m) => !m.checkId).slice(0, 8).map((m) => m.id));
-    let tg = v.tgId || photos.filter((m) => m.checkId === ck.id).at(-1)?.id || null;
+    let tg = v.tgId && photos.some((m) => m.id === v.tgId) ? v.tgId : null; // only what you picked, never a guess
     if (tg) chosen.delete(tg);
     openSheet(`CIG Verified — ${label(w)}`, `
       ${v.id ? `<div class="okbox"><strong>Published.</strong> Certificate ${esc(v.id)} · updated ${esc(fmtWhen(v.publishedAt))}</div>
@@ -1219,12 +1219,19 @@
         </div>`
         : `<p class="muted" style="margin-top:0">Publish a certificate page for the buyer, with the photos you choose, the inspection results and your timegrapher reading. Then print the QR card for the box.</p>`}
       <div class="section">
-        <h3>Photos to show (${photos.length ? "tap to include / leave out" : "none yet"})</h3>
-        ${photos.length ? `<div class="v-grid">${photos.map((m) => `<div class="v-tile" data-pid="${m.id}"><img src="${m.thumb}" alt=""><span class="v-mark"></span>
-          <button type="button" class="v-tg" data-tg="${m.id}">Timegrapher</button></div>`).join("")}</div>
-          <p class="muted" style="font-size:12px;margin:8px 0 0">Up to 8 photos. Tap <strong>Timegrapher</strong> on the photo of your timegrapher reading — it's shown next to the timing numbers.</p>`
+        <h3>1. Photos of the watch</h3>
+        ${photos.length ? `<p class="muted" style="font-size:12px;margin:0 0 8px">Tap to include or leave out (up to 8). <span id="v-count"></span></p>
+          <div class="v-grid">${photos.map((m) => `<div class="v-tile" data-pid="${m.id}"><img src="${m.thumb}" alt=""><span class="v-mark"></span></div>`).join("")}</div>`
           : `<p class="muted">Add photos of the watch (and of the timegrapher) first.</p>`}
       </div>
+      ${photos.length ? `<div class="section">
+        <h3>2. Timegrapher photo</h3>
+        <p class="muted" style="font-size:12px;margin:0 0 8px">Tap the one photo of your timegrapher reading. It's shown next to the timing numbers.</p>
+        <div class="v-tgrow">
+          <button type="button" class="v-tgpick v-none" data-tgpick="">None</button>
+          ${photos.map((m) => `<button type="button" class="v-tgpick" data-tgpick="${m.id}"><img src="${m.thumb}" alt=""><span class="v-mark">⏱</span></button>`).join("")}
+        </div>
+      </div>` : ""}
       <div class="section"><h3>What the buyer sees</h3>
         <p class="muted" style="margin:0;font-size:13px">Brand, model, reference, year, case, dial and bracelet, condition, box &amp; papers, the serial's last 4 characters only, the checks that passed, your timing numbers, the sign-off date and carrier, and your contact details from Business. <strong>Never</strong>: prices, costs, the buyer's name, tracking numbers or notes.</p></div>
       <div class="row-actions section">
@@ -1232,26 +1239,28 @@
         ${v.id ? `<button type="button" class="btn danger" id="v-remove">Remove</button>` : ""}
       </div>
     `, (root) => {
-      const paint = () => $$(".v-tile", root).forEach((t) => {
-        const id = t.dataset.pid;
-        t.classList.toggle("on", chosen.has(id));
-        t.classList.toggle("tg", tg === id);
-        $(".v-mark", t).textContent = tg === id ? "⏱" : chosen.has(id) ? "✓" : "";
-      });
+      const paint = () => {
+        $$(".v-tile", root).forEach((t) => {
+          const id = t.dataset.pid;
+          t.classList.toggle("on", chosen.has(id));
+          t.classList.toggle("is-tg", tg === id);
+          $(".v-mark", t).textContent = chosen.has(id) ? "✓" : "";
+        });
+        $$("[data-tgpick]", root).forEach((b) => b.setAttribute("aria-pressed", (b.dataset.tgpick || null) === tg));
+        const n = $("#v-count", root);
+        if (n) n.textContent = `${chosen.size} selected.`;
+      };
       paint();
-      $$(".v-tile", root).forEach((t) => t.addEventListener("click", (e) => {
-        if (e.target.closest("[data-tg]")) return;
+      $$(".v-tile", root).forEach((t) => t.addEventListener("click", () => {
         const id = t.dataset.pid;
-        if (tg === id) tg = null;
         if (chosen.has(id)) chosen.delete(id);
         else if (chosen.size >= 8) toast("Up to 8 photos.");
-        else chosen.add(id);
+        else { chosen.add(id); if (tg === id) tg = null; }
         paint();
       }));
-      $$("[data-tg]", root).forEach((b) => b.addEventListener("click", () => {
-        const id = b.dataset.tg;
-        tg = tg === id ? null : id;
-        chosen.delete(id);
+      $$("[data-tgpick]", root).forEach((b) => b.addEventListener("click", () => {
+        tg = b.dataset.tgpick || null;
+        if (tg) chosen.delete(tg); // the timegrapher photo is shown on its own, not twice
         paint();
       }));
       $("#v-copy", root)?.addEventListener("click", async () => {
