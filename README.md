@@ -14,10 +14,14 @@ Live at **https://dcasiano23.github.io/cig-timepieces/**
 - **Live market data (optional):** connect the private helper in `helper/` (a free Cloudflare Worker) and Market fills in live eBay asking prices automatically for any reference. See [helper/README.md](helper/README.md).
 - **Your photos & videos:** add photos and videos of the actual watch from the camera or library, by drag and drop, or by pasting.
 - **Pre-ship check:** a checklist covering identity, function, condition and packing, plus timegrapher numbers and carrier and tracking, with videos attached. "Sign off & lock" time-stamps the record and locks it along with its videos.
-- **Business & documents:** set your logo, business details, sale terms and thank-you message under Business. Each watch has a one-tap purchase agreement, bill of sale (with numbered invoices), thank-you letter and condition report. Each can be edited on screen, then printed or saved as PDF. These are templates only; have an attorney review the wording.
+- **Business & documents:** set your logo, business details, sale terms and thank-you message under Business. Each watch has a one-tap purchase agreement, bill of sale (with numbered invoices), thank-you letter and condition report. Each opens inside the app with a Back button and can be edited on screen; **Save / Share PDF** builds the PDF on the phone and opens the Share menu (Save to Files, Print, Mail, AirDrop). These are templates only; have an attorney review the wording.
 - **Backup:** data stays on the device. Export a JSON backup regularly (photos included, videos optional) and import it on another device. CSV exports are available for spreadsheets.
 
 Net profit = sale price − fees & shipping out − (price paid + extra costs).
+
+## Third-party code
+
+`vendor/` contains [jsPDF](https://github.com/parallax/jsPDF) 4.2.1 and [html2canvas](https://github.com/niklasvh/html2canvas) 1.4.1 (both MIT-licensed; licenses included), used to make PDFs on the device.
 
 ## Privacy
 

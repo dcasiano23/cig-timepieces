@@ -5,8 +5,8 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "2.2";
-  const WHATS_NEW = "Documents now open inside the app with a Back button.";
+  const APP_VERSION = "2.3";
+  const WHATS_NEW = "Save / Share PDF: documents now save to Files, print, or send from your phone.";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -1184,12 +1184,94 @@
     if (kind === "bill" && c.check && !c.check.locked) c.check = null;
     const html = kind === "purchase" ? DOCS.purchaseAgreement(c) : kind === "bill" ? DOCS.billOfSale(c) : kind === "thanks" ? DOCS.thankYou(c) : DOCS.conditionReport(c);
     const titles = { purchase: "Purchase agreement", bill: "Bill of sale", thanks: "Thank-you letter", report: "Condition report" };
-    openDocView(titles[kind] || "Document", html);
+    const t = titles[kind] || "Document";
+    const fileTitle = [t, kind === "bill" ? w.invoiceNo : "", label(w), w.ref, kind === "thanks" ? w.soldTo : ""].filter(Boolean).join(" - ");
+    openDocView(t, html, fileTitle);
+  }
+
+  /* ---------- PDF: built on the phone, then shared (Save to Files, Print, Mail, AirDrop…) ---------- */
+  // iPhone home-screen apps can't open the print screen, so the app makes the PDF file itself.
+  let pdfLibs;
+  const loadScript = (src) => new Promise((res, rej) => {
+    const s = document.createElement("script");
+    s.src = src; s.onload = res; s.onerror = () => rej(new Error("couldn't load the PDF maker"));
+    document.head.appendChild(s);
+  });
+  function pdfTools() {
+    pdfLibs ||= Promise.all([loadScript("vendor/html2canvas.min.js"), loadScript("vendor/jspdf.umd.min.js")])
+      .then(() => ({ h2c: window.html2canvas, JsPDF: window.jspdf.jsPDF }))
+      .catch((e) => { pdfLibs = null; throw e; });
+    return pdfLibs;
+  }
+  async function docToPdf(frame) {
+    const { h2c, JsPDF } = await pdfTools();
+    const W = 720, PAGE_H = 960; // a letter page's printable area (7.5 × 10 in) at 96 px per inch
+    // Lay the document out at letter width in a hidden frame, including any edits made on screen.
+    const html = "<!doctype html>" + frame.contentDocument.documentElement.outerHTML.replace("</head>",
+      `<style>html,body{background:#fff!important;margin:0!important}.bar{display:none!important}.page{margin:0!important;padding:0!important;box-shadow:none!important;max-width:none!important;width:${W}px!important}</style></head>`);
+    const off = document.createElement("iframe");
+    off.setAttribute("aria-hidden", "true");
+    off.style.cssText = `position:fixed;left:-20000px;top:0;width:${W}px;height:${PAGE_H}px;border:0`;
+    document.body.appendChild(off);
+    try {
+      await new Promise((res) => { off.onload = res; off.srcdoc = html; });
+      const doc = off.contentDocument;
+      await Promise.all([...doc.images].map((i) => (i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; }))));
+      try { await doc.fonts?.ready; } catch {}
+      const page = doc.querySelector(".page");
+      page.removeAttribute("contenteditable");
+      const total = page.scrollHeight;
+      // Break pages between rows/paragraphs rather than through the middle of a line.
+      const top0 = page.getBoundingClientRect().top;
+      const cands = [...page.querySelectorAll("tr, p, li, h1, h2, .head, .meta, .parties, .total, .sigs, .shots, .foot, table")]
+        .map((e) => Math.round(e.getBoundingClientRect().bottom - top0)).filter((y) => y > 0).sort((x, y) => x - y);
+      const breaks = [0];
+      for (let start = 0; total - start > PAGE_H;) {
+        let cut = 0;
+        for (const y of cands) if (y > start + 240 && y <= start + PAGE_H) cut = y;
+        start = cut || start + PAGE_H;
+        breaks.push(start);
+      }
+      breaks.push(total);
+      const canvas = await h2c(page, { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false });
+      const k = canvas.height / total;
+      const pdf = new JsPDF({ unit: "pt", format: "letter" }); // 612 × 792 pt
+      const M = 36, CW = 540, pt = CW / W;
+      for (let i = 0; i < breaks.length - 1; i++) {
+        const y0 = breaks[i], y1 = breaks[i + 1];
+        const slice = document.createElement("canvas");
+        slice.width = canvas.width;
+        slice.height = Math.max(1, Math.round((y1 - y0) * k));
+        slice.getContext("2d").drawImage(canvas, 0, Math.round(y0 * k), canvas.width, slice.height, 0, 0, canvas.width, slice.height);
+        if (i) pdf.addPage();
+        pdf.addImage(slice.toDataURL("image/jpeg", 0.92), "JPEG", M, M, CW, (y1 - y0) * pt);
+      }
+      return pdf.output("blob");
+    } finally { off.remove(); }
+  }
+  async function savePdf(frame, title) {
+    const name = `${title}.pdf`.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
+    busy("Making PDF…");
+    let blob;
+    try { blob = await docToPdf(frame); }
+    catch (e) { busy(null); toast(`Couldn't make the PDF: ${e.message}`); return; }
+    busy(null);
+    const file = new File([blob], name, { type: "application/pdf" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      // A fresh tap is needed before the phone's Share menu can open.
+      const go = await ask(`PDF ready: ${name}`, { buttons: [{ label: "Cancel", value: false }, { label: "Share / Save", value: true, kind: "primary" }] });
+      if (!go) return;
+      try { await navigator.share({ files: [file], title }); }
+      catch (e) { if (e?.name !== "AbortError") { saveBlob(blob, name); toast("PDF downloaded"); } }
+    } else {
+      saveBlob(blob, name);
+      toast("PDF downloaded");
+    }
   }
 
   /* Full-screen document viewer inside the app, always with a Back button (home-screen apps have no browser buttons). */
   let docHistory = false;
-  function openDocView(title, html) {
+  function openDocView(title, html, fileTitle) {
     const dlg = $("#docview");
     // The document's own toolbar is replaced by the viewer's bar.
     const page = html.replace("</head>", "<style>.bar{display:none!important}</style></head>");
@@ -1197,17 +1279,14 @@
       <div class="docview-bar">
         <button type="button" class="docview-back" id="doc-back" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg><span>Back</span></button>
         <div class="docview-title">${esc(title)}</div>
-        <button type="button" class="btn small primary" id="doc-print">Print / Save PDF</button>
+        <button type="button" class="btn small primary" id="doc-pdf">Save / Share PDF</button>
       </div>
-      <div class="docview-hint">Tap any text to edit it before printing.</div>
+      <div class="docview-hint">Tap any text to edit it, then Save / Share PDF to save it to Files, print, or send it.</div>
       <iframe class="docview-frame" id="doc-frame" title="${esc(title)}"></iframe>`;
     const frame = $("#doc-frame", dlg);
     frame.srcdoc = page;
     $("#doc-back", dlg).addEventListener("click", closeDocView);
-    $("#doc-print", dlg).addEventListener("click", () => {
-      try { frame.contentWindow.focus(); frame.contentWindow.print(); }
-      catch { toast("Couldn't open printing on this device."); }
-    });
+    $("#doc-pdf", dlg).addEventListener("click", () => savePdf(frame, fileTitle || title));
     dlg.addEventListener("cancel", (e) => { e.preventDefault(); closeDocView(); }, { once: true });
     if (!dlg.open) dlg.showModal();
     // Let the phone's back gesture / back button close the document too.
