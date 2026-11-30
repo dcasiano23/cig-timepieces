@@ -5,8 +5,8 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "2.1";
-  const WHATS_NEW = "Erase all data can now be undone for 30 days. Market shows what to do when a reference has no prices yet.";
+  const APP_VERSION = "2.2";
+  const WHATS_NEW = "Documents now open inside the app with a Back button.";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -1183,12 +1183,45 @@
     // The bill of sale only mentions a check that was actually signed off.
     if (kind === "bill" && c.check && !c.check.locked) c.check = null;
     const html = kind === "purchase" ? DOCS.purchaseAgreement(c) : kind === "bill" ? DOCS.billOfSale(c) : kind === "thanks" ? DOCS.thankYou(c) : DOCS.conditionReport(c);
-    const win = window.open("", "_blank");
-    if (!win) { toast("Allow pop-ups for this site to open documents."); return; }
-    win.document.open();
-    win.document.write(html);
-    win.document.close();
+    const titles = { purchase: "Purchase agreement", bill: "Bill of sale", thanks: "Thank-you letter", report: "Condition report" };
+    openDocView(titles[kind] || "Document", html);
   }
+
+  /* Full-screen document viewer inside the app, always with a Back button (home-screen apps have no browser buttons). */
+  let docHistory = false;
+  function openDocView(title, html) {
+    const dlg = $("#docview");
+    // The document's own toolbar is replaced by the viewer's bar.
+    const page = html.replace("</head>", "<style>.bar{display:none!important}</style></head>");
+    dlg.innerHTML = `
+      <div class="docview-bar">
+        <button type="button" class="docview-back" id="doc-back" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg><span>Back</span></button>
+        <div class="docview-title">${esc(title)}</div>
+        <button type="button" class="btn small primary" id="doc-print">Print / Save PDF</button>
+      </div>
+      <div class="docview-hint">Tap any text to edit it before printing.</div>
+      <iframe class="docview-frame" id="doc-frame" title="${esc(title)}"></iframe>`;
+    const frame = $("#doc-frame", dlg);
+    frame.srcdoc = page;
+    $("#doc-back", dlg).addEventListener("click", closeDocView);
+    $("#doc-print", dlg).addEventListener("click", () => {
+      try { frame.contentWindow.focus(); frame.contentWindow.print(); }
+      catch { toast("Couldn't open printing on this device."); }
+    });
+    dlg.addEventListener("cancel", (e) => { e.preventDefault(); closeDocView(); }, { once: true });
+    if (!dlg.open) dlg.showModal();
+    // Let the phone's back gesture / back button close the document too.
+    try { history.pushState({ cigDoc: true }, ""); docHistory = true; } catch { docHistory = false; }
+  }
+  function closeDocView(fromHistory) {
+    const dlg = $("#docview");
+    if (!dlg.open) return;
+    dlg.close();
+    dlg.innerHTML = "";
+    if (docHistory && fromHistory !== true) { docHistory = false; history.back(); }
+    docHistory = false;
+  }
+  window.addEventListener("popstate", () => { if ($("#docview").open) closeDocView(true); });
 
   /* ---------- Add / edit form ---------- */
 
