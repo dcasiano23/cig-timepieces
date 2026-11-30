@@ -9,6 +9,9 @@
  *   EBAY_CLIENT_ID      eBay production App ID (Client ID)
  *   EBAY_CLIENT_SECRET  eBay production Cert ID (Client Secret)
  *   ALLOWED_ORIGIN      optional, defaults to https://dcasiano23.github.io
+ *
+ * Cloud backup (optional) needs a Workers KV namespace bound as BACKUP. Backups arrive already encrypted
+ * by the app with the owner's backup password — this helper only stores and returns the scrambled data.
  */
 
 const CACHE_SECONDS = 6 * 60 * 60; // results are reused for 6 hours to keep lookups fast and within limits
@@ -19,8 +22,8 @@ export default {
   async fetch(request, env, ctx) {
     const cors = {
       "Access-Control-Allow-Origin": env.ALLOWED_ORIGIN || "https://dcasiano23.github.io",
-      "Access-Control-Allow-Methods": "GET, OPTIONS",
-      "Access-Control-Allow-Headers": "X-Access-Code",
+      "Access-Control-Allow-Methods": "GET, PUT, DELETE, OPTIONS",
+      "Access-Control-Allow-Headers": "X-Access-Code, Content-Type",
       "Access-Control-Max-Age": "86400",
       Vary: "Origin",
     };
@@ -28,14 +31,16 @@ export default {
       new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
-    if (request.method !== "GET") return json({ error: "Only GET is supported." }, 405);
+    if (!["GET", "PUT", "DELETE"].includes(request.method)) return json({ error: "Method not supported." }, 405);
     if (!env.ACCESS_CODE) return json({ error: "The helper has no ACCESS_CODE set yet. Add it in Cloudflare → Settings → Variables and Secrets." }, 500);
     if (request.headers.get("X-Access-Code") !== env.ACCESS_CODE) return json({ error: "Wrong access code." }, 401);
 
     const url = new URL(request.url);
     if (url.pathname === "/ping") {
-      return json({ ok: true, sources: { ebay: !!(env.EBAY_CLIENT_ID && env.EBAY_CLIENT_SECRET), watchcharts: !!env.WATCHCHARTS_KEY } });
+      return json({ ok: true, sources: { ebay: !!(env.EBAY_CLIENT_ID && env.EBAY_CLIENT_SECRET), watchcharts: !!env.WATCHCHARTS_KEY }, backup: !!env.BACKUP });
     }
+    if (url.pathname.startsWith("/backup/")) return backup(request, env, url, json);
+    if (request.method !== "GET") return json({ error: "Not found." }, 404);
     if (url.pathname !== "/lookup") return json({ error: "Not found." }, 404);
 
     const ref = (url.searchParams.get("ref") || "").trim().slice(0, 40);
@@ -130,4 +135,55 @@ async function ebayAsks(ref, env) {
     cheapest: items.slice(0, 8),
     searchUrl: `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(ref)}&_sacat=${EBAY_WATCH_CATEGORY}&LH_BIN=1&_sop=15`,
   };
+}
+
+/* ---------- Cloud backup storage (encrypted by the app before upload) ---------- */
+
+const MAX_MANIFEST = 20 * 1024 * 1024; // KV allows 25 MB per value
+const MAX_PHOTO = 8 * 1024 * 1024;
+
+async function backup(request, env, url, json) {
+  if (!env.BACKUP) return json({ error: "Cloud backup storage isn't set up on the helper yet." }, 501);
+  const kv = env.BACKUP;
+  const path = url.pathname.replace(/^\/backup\//, "");
+  const m = request.method;
+
+  if (path === "state" && m === "GET") {
+    const info = await kv.get("manifest-info", "json");
+    const photos = [];
+    let cursor;
+    do {
+      const page = await kv.list({ prefix: "photo:", cursor });
+      for (const k of page.keys) photos.push(k.name.slice(6));
+      cursor = page.list_complete ? null : page.cursor;
+    } while (cursor);
+    return json({ manifest: info || null, photos });
+  }
+  if (path === "manifest") {
+    if (m === "GET") {
+      const v = await kv.get("manifest");
+      return v === null ? json({ error: "No backup yet." }, 404) : json({ data: v });
+    }
+    if (m === "PUT") {
+      const body = await request.text();
+      if (!body || body.length > MAX_MANIFEST) return json({ error: "Backup is empty or too large." }, 413);
+      const info = JSON.parse(url.searchParams.get("info") || "{}");
+      await kv.put("manifest", body);
+      await kv.put("manifest-info", JSON.stringify({ updated: new Date().toISOString(), watches: +info.watches || 0, comps: +info.comps || 0, photos: +info.photos || 0, bytes: body.length }));
+      return json({ ok: true });
+    }
+  }
+  const pm = path.match(/^photo\/([A-Za-z0-9_-]{4,64})$/);
+  if (pm) {
+    const key = "photo:" + pm[1];
+    if (m === "GET") { const v = await kv.get(key); return v === null ? json({ error: "Not found." }, 404) : json({ data: v }); }
+    if (m === "PUT") {
+      const body = await request.text();
+      if (!body || body.length > MAX_PHOTO) return json({ error: "Photo is empty or too large." }, 413);
+      await kv.put(key, body);
+      return json({ ok: true });
+    }
+    if (m === "DELETE") { await kv.delete(key); return json({ ok: true }); }
+  }
+  return json({ error: "Not found." }, 404);
 }
