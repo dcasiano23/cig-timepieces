@@ -698,3 +698,12 @@ dialog.docview::backdrop { background: #000; }
 .v-mark:empty { display: none; }
 .v-tg { position: absolute; left: 4px; right: 4px; bottom: 4px; border: 0; border-radius: 8px; background: rgba(0,0,0,.6); color: #fff; font-size: 10.5px; font-weight: 700; padding: 4px 2px; cursor: pointer; }
 .v-tile.tg .v-tg { background: var(--accent); color: var(--accent-text); }
+
+/* timegrapher rate: + / − switch */
+.rate-row { display: flex; gap: 6px; align-items: stretch; }
+.rate-row input { flex: 1; min-width: 0; }
+.sign-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; flex: none; }
+.sign-toggle button { width: 40px; border: 0; background: var(--surface); color: var(--muted); font-size: 20px; font-weight: 800; cursor: pointer; }
+.sign-toggle button + button { border-left: 1px solid var(--line); }
+.sign-toggle button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
+.sign-toggle button:disabled { cursor: default; }

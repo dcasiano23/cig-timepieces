@@ -5,8 +5,8 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "2.5";
-  const WHATS_NEW = "CIG Verified: publish a certificate page and print a QR card for the buyer.";
+  const APP_VERSION = "2.6";
+  const WHATS_NEW = "Timegrapher rate now has a + / − switch for fast or slow.";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -1382,7 +1382,16 @@
         <fieldset ${ro ? "disabled" : ""}>
           <legend>Timing (timegrapher)</legend>
           <div class="grid3">
-            <label>Rate (s/day)<input name="rate" inputmode="decimal" value="${esc(c.rate)}" placeholder="+2"></label>
+            <label>Rate (s/day)
+              <div class="rate-row">
+                <div class="sign-toggle" role="group" aria-label="Fast or slow">
+                  <button type="button" data-sign="+" aria-pressed="${!/^[-−]/.test(c.rate || "")}" title="Fast">+</button>
+                  <button type="button" data-sign="-" aria-pressed="${/^[-−]/.test(c.rate || "")}" title="Slow">−</button>
+                </div>
+                <input name="rateNum" inputmode="decimal" value="${esc(String(c.rate || "").replace(/^[+\-−]\s*/, ""))}" placeholder="2" aria-label="Seconds per day">
+              </div>
+              <input type="hidden" name="rate" value="${esc(c.rate)}">
+            </label>
             <label>Amplitude (°)<input name="amplitude" inputmode="decimal" value="${esc(c.amplitude)}" placeholder="280"></label>
             <label>Beat error (ms)<input name="beatError" inputmode="decimal" value="${esc(c.beatError)}" placeholder="0.2"></label>
           </div>
@@ -1415,9 +1424,24 @@
         $$("[data-open-media]", root).forEach((b) => b.addEventListener("click", () => { collect(); save(); showWatch(w.id, b.dataset.openMedia); }));
       };
       drawMedia();
+      /* Rate: a + / − switch next to the number (the iPhone number keypad has no minus key). */
+      let sign = /^[-−]/.test(c.rate || "") ? "-" : "+";
+      const syncRate = () => {
+        let v = f.rateNum.value.trim();
+        if (/^[-−]/.test(v)) { sign = "-"; v = v.replace(/^[-−]\s*/, ""); f.rateNum.value = v; }
+        if (/^\+/.test(v)) { sign = "+"; v = v.replace(/^\+\s*/, ""); f.rateNum.value = v; }
+        const n = v.replace(/[^\d.]/g, "");
+        f.rate.value = n === "" ? "" : (Number(n) === 0 ? "0" : sign + n);
+        $$("[data-sign]", f).forEach((b) => b.setAttribute("aria-pressed", b.dataset.sign === sign));
+      };
+      if (!ro) {
+        f.rateNum.addEventListener("input", syncRate);
+        $$("[data-sign]", f).forEach((b) => b.addEventListener("click", () => { sign = b.dataset.sign; syncRate(); }));
+      }
       const collect = () => {
         if (ro) return;
-        Object.assign(c, Object.fromEntries([...new FormData(f)].map(([k, v]) => [k, String(v).trim()])));
+        syncRate();
+        Object.assign(c, Object.fromEntries([...new FormData(f)].filter(([k]) => k !== "rateNum").map(([k, v]) => [k, String(v).trim()])));
         c.updated = new Date().toISOString();
       };
       if (!ro) {
