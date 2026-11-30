@@ -677,3 +677,12 @@ dialog.docview::backdrop { background: #000; }
 .docview-title { flex: 1; min-width: 0; font: 600 17px/1.2 var(--serif); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
 .docview-hint { flex: none; font-size: 12px; color: var(--muted); text-align: center; padding: 6px 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
 .docview-frame { flex: 1; width: 100%; border: 0; background: #e9e6df; padding-bottom: env(safe-area-inset-bottom, 0px); }
+
+/* ---------- Post kit & Send to dealers ---------- */
+.share-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 6px; }
+.share-actions .btn { justify-content: center; }
+.pk-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.pk-thumb { position: relative; flex: none; width: 70px; height: 70px; border-radius: 10px; overflow: hidden; background: var(--surface-2); }
+.pk-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.pk-thumb span { position: absolute; left: 4px; top: 4px; font-size: 11px; font-weight: 800; color: #fff; background: rgba(0,0,0,.55); border-radius: 6px; padding: 0 5px; }
+#pk-form textarea, #dl-form textarea { font-size: 15px; line-height: 1.45; }

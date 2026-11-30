@@ -5,8 +5,8 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "2.3";
-  const WHATS_NEW = "Save / Share PDF: documents now save to Files, print, or send from your phone.";
+  const APP_VERSION = "2.4";
+  const WHATS_NEW = "New on each watch: Post kit for Marketplace and Send to dealers.";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -87,6 +87,12 @@
   }
   const mediaFor = (watchId) => media.get(watchId) || [];
   const photosFor = (watchId) => mediaFor(watchId).filter((m) => m.kind === "photo");
+  /* Photos in the order you chose (cover first), for cards and for sharing. */
+  function orderedPhotos(w) {
+    const list = photosFor(w.id), order = w.photoOrder || [];
+    const rank = (m) => { const i = order.indexOf(m.id); return i < 0 ? 1e6 : i; };
+    return [...list].sort((x, y) => rank(x) - rank(y));
+  }
 
   async function shrink(file, max, quality, type = "image/jpeg") {
     let src;
@@ -298,7 +304,7 @@
     </div>`;
   }
   function pictureHTML(w, size = "lg") {
-    const ph = w.id && photosFor(w.id)[0];
+    const ph = w.id && orderedPhotos(w)[0];
     if (ph) return `<img class="pic photo" src="${ph.thumb}" alt="Photo of ${esc(label(w))}" loading="lazy">`;
     const v = w.id && mediaFor(w.id).find((m) => m.kind === "video" && m.thumb);
     if (v) return `<img class="pic photo" src="${v.thumb}" alt="Video still of ${esc(label(w))}" loading="lazy">`;
@@ -815,7 +821,7 @@
   async function showViewer(main, w, m) {
     const locked = isLockedMedia(w, m);
     const info = `<div class="viewer-info"><span>${m.kind === "video" ? "Video" : "Photo"} · ${esc(fmtWhen(m.created))}${m.size ? " · " + fmtSize(m.size) : ""}${locked ? " · 🔒 pre-ship record" : ""}</span>
-      <span class="row-actions"><button type="button" class="btn small" data-dl="${m.id}">Download</button>${locked ? "" : `<button type="button" class="btn small danger" data-rm="${m.id}">Remove</button>`}</span></div>`;
+      <span class="row-actions">${m.kind === "photo" && orderedPhotos(w)[0]?.id !== m.id ? `<button type="button" class="btn small" data-cover="${m.id}">Make cover</button>` : ""}<button type="button" class="btn small" data-dl="${m.id}">Download</button>${locked ? "" : `<button type="button" class="btn small danger" data-rm="${m.id}">Remove</button>`}</span></div>`;
     if (m.kind === "video") {
       main.innerHTML = `<div class="viewer-box">${m.thumb ? `<img class="pic photo" src="${m.thumb}" alt="">` : `<span class="vid-label">Loading video…</span>`}<span class="play big">▶</span></div>${info}`;
       try {
@@ -881,6 +887,12 @@
         <button class="btn" id="w-again">Bought another</button>
         <button class="btn" id="w-comps">Market comps</button>
       </div>
+      ${isSold(w) ? "" : `<div class="share-actions">
+        <button class="btn" id="w-post"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v12H4zM8 7V5h8v2"/></svg>Post kit</button>
+        <button class="btn" id="w-dealers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 16-2-6z"/></svg>Send to dealers</button>
+      </div>`}
+      <div>
+      </div>
 
       <div class="section">
         <div class="section-head" style="margin-bottom:8px"><h3 style="margin:0">Pre-ship check</h3>
@@ -919,6 +931,8 @@
           ${w.caseInfo ? `<dt>Case</dt><dd>${esc(w.caseInfo)}</dd>` : ""}
           <dt>Condition</dt><dd>${esc(w.condition || "—")}</dd>
           <dt>Box / papers</dt><dd>${esc(w.set || "—")}</dd>
+          ${num(w.askPrice) ? `<dt>Asking (retail)</dt><dd>${money0(num(w.askPrice))}</dd>` : ""}
+          ${num(w.dealerPrice) ? `<dt>Dealer price</dt><dd>${money0(num(w.dealerPrice))}</dd>` : ""}
           <dt>Bought</dt><dd>${fmtDate(w.buyDate) || "—"}${w.buyFrom ? " from " + esc(w.buyFrom) : ""}${w.buyPayment ? " · " + esc(w.buyPayment) : ""}</dd>
           ${isSold(w) ? `<dt>Sold</dt><dd>${fmtDate(w.sellDate)}${w.soldVia ? " via " + esc(w.soldVia) : ""}${w.soldTo ? " to " + esc(w.soldTo) : ""}${w.sellPayment ? " · " + esc(w.sellPayment) : ""}</dd>
           ${w.buyerEmail || w.buyerPhone ? `<dt>Client contact</dt><dd>${[w.buyerEmail, w.buyerPhone].filter(Boolean).map(esc).join("<br>")}</dd>` : ""}
@@ -950,6 +964,12 @@
       viewer.addEventListener("click", async (e) => {
         const dl = e.target.closest("[data-dl]"), rm = e.target.closest("[data-rm]");
         if (dl) downloadMedia(dl.dataset.dl);
+        const cv = e.target.closest("[data-cover]");
+        if (cv) {
+          w.photoOrder = [cv.dataset.cover, ...orderedPhotos(w).map((m) => m.id).filter((x) => x !== cv.dataset.cover)];
+          save(); render(); showWatch(w.id, cv.dataset.cover); toast("Cover photo set");
+          return;
+        }
         if (rm) {
           if (!(await ask("Remove this file from the watch?", { ok: "Remove", danger: true }))) return;
           await removeMedia(w.id, rm.dataset.rm);
@@ -974,6 +994,8 @@
       $("#w-edit", root).addEventListener("click", () => editWatch(w));
       $("#w-again", root).addEventListener("click", () => editWatch({ brand: w.brand, model: w.model, ref: w.ref, look: { ...(w.look || {}) } }));
       $("#w-comps", root).addEventListener("click", () => goMarket(w.ref || label(w)));
+      $("#w-post", root)?.addEventListener("click", () => openPostKit(w));
+      $("#w-dealers", root)?.addEventListener("click", () => openDealerSend(w));
       $$("[data-ref]", root).forEach((t) => t.addEventListener("click", (e) => { e.preventDefault(); goMarket(t.dataset.ref); }));
       $("#w-dlall", root)?.addEventListener("click", async () => {
         for (const m of mediaFor(w.id)) { await downloadMedia(m.id); await new Promise((r) => setTimeout(r, 400)); }
@@ -995,6 +1017,150 @@
     closeSheet();
     if (ui.tab === "market") render();
     else location.hash = "#market";
+  }
+
+  /* ---------- Post kit (Facebook Marketplace) & Send to dealers ---------- */
+  async function photoFiles(w, max) {
+    const files = [];
+    const tag = (w.ref || w.model || "watch").replace(/[^\w-]+/g, "");
+    for (const [i, m] of orderedPhotos(w).slice(0, max).entries()) {
+      try {
+        const rec = await mediaDB.get(m.id);
+        if (!rec?.data) continue;
+        const blob = await (await fetch(rec.data)).blob();
+        files.push(new File([blob], `${tag}-${i + 1}.jpg`, { type: "image/jpeg" }));
+      } catch {}
+    }
+    return files;
+  }
+  const specLine = (w) => { const s = lookOf(w).spec; return [CAT.DIALS[s.dial]?.label && CAT.DIALS[s.dial].label + " dial", CAT.STRAPS[s.strap]?.label].filter(Boolean).join(" · "); };
+  function listingTitle(w) {
+    const full = /full set/i.test(w.set || "") ? "Full Set" : /papers/i.test(w.set || "") ? "w/ Papers" : "";
+    return [w.brand, w.model, w.ref, w.year, full].filter(Boolean).join(" ").replace(/\s+/g, " ").slice(0, 99);
+  }
+  function listingText(w) {
+    const b = biz();
+    const block = (...lines) => lines.filter(Boolean).join("\n");
+    return [
+      [w.brand, w.model].filter(Boolean).join(" "),
+      block(w.ref && `Reference: ${w.ref}`, w.year && `Year: ${w.year}`, w.caseInfo && `Case: ${w.caseInfo}`,
+        specLine(w) && `Configuration: ${specLine(w)}`, w.condition && `Condition: ${w.condition}`, w.set && `Box & papers: ${w.set}`),
+      w.listingNotes,
+      block(num(w.askPrice) && `Price: ${money0(num(w.askPrice))}`, b.location && `Location: ${b.location}`,
+        b.listingFooter || "Inspected, timed and recorded before it ships. Message me with any questions.", b.name && `— ${b.name}`),
+    ].filter(Boolean).join("\n\n");
+  }
+  function dealerText(w) {
+    const b = biz();
+    const price = num(w.dealerPrice) || num(w.askPrice);
+    return [
+      `${[w.brand, w.model].filter(Boolean).join(" ")}${w.ref ? " " + w.ref : ""}`,
+      [w.year, w.set, w.condition].filter(Boolean).join(" · "),
+      specLine(w),
+      w.caseInfo,
+      w.listingNotes,
+      price ? `Dealer price: ${money0(price)}` : "Dealer price: ask",
+      b.location && `Located in ${b.location}`,
+      b.name,
+    ].filter(Boolean).join("\n");
+  }
+  async function shareFiles(files, text, title) {
+    const data = { files };
+    if (text) data.text = text;
+    if (title) data.title = title;
+    if (files.length && navigator.canShare && navigator.canShare(data)) { await navigator.share(data); return "shared"; }
+    if (!files.length && text && navigator.share) { await navigator.share({ text, title }); return "shared"; }
+    return "unsupported";
+  }
+
+  function openPostKit(w) {
+    const photos = orderedPhotos(w);
+    openSheet(`Post kit — ${label(w)}`, `
+      <div class="note">For <strong>Facebook Marketplace</strong>: 1) <strong>Save photos</strong> 2) copy the text 3) in Marketplace tap <em>Create listing</em>, pick the photos and paste.</div>
+      <div class="section">
+        <div class="section-head" style="margin-bottom:8px"><h3 style="margin:0">Photos (${photos.length})</h3>
+          ${photos.length ? `<button type="button" class="btn small primary" id="pk-save" disabled>Getting photos…</button>` : ""}</div>
+        ${photos.length ? `<div class="pk-strip">${photos.slice(0, 10).map((m, i) => `<div class="pk-thumb"><img src="${m.thumb}" alt=""><span>${i + 1}</span></div>`).join("")}</div>
+          <p class="muted" style="font-size:12px;margin:6px 0 0">In the order shown. To change the first photo, open a photo on the watch and tap <em>Make cover</em>.</p>`
+          : `<p class="muted" style="margin:0">No photos yet — add some on the watch first.</p>`}
+      </div>
+      <form class="form section" id="pk-form" novalidate autocomplete="off">
+        <label>Title<input name="title" value="${esc(listingTitle(w))}"></label>
+        <div class="row-actions"><button type="button" class="btn small" data-copy="title">Copy title</button></div>
+        <label>Price<input name="price" inputmode="decimal" value="${esc(num(w.askPrice) || "")}" placeholder="asking price"></label>
+        <div class="row-actions"><button type="button" class="btn small" data-copy="price">Copy price</button></div>
+        <label>Description<textarea name="desc" rows="12">${esc(listingText(w))}</textarea></label>
+        <div class="row-actions"><button type="button" class="btn small primary" data-copy="desc">Copy description</button></div>
+      </form>
+    `, async (root) => {
+      const f = $("#pk-form", root);
+      let edited = false;
+      f.desc.addEventListener("input", () => { edited = true; });
+      f.price.addEventListener("change", () => {
+        w.askPrice = f.price.value.trim() === "" ? "" : num(f.price.value);
+        save();
+        if (!edited) f.desc.value = listingText(w);
+      });
+      $$("[data-copy]", root).forEach((btn) => btn.addEventListener("click", async () => {
+        const k = btn.dataset.copy;
+        const val = k === "price" ? String(num(f.price.value) || "") : f[k].value;
+        try { await navigator.clipboard.writeText(val); toast(`${btn.textContent.replace("Copy ", "").replace(/^./, (c) => c.toUpperCase())} copied`); }
+        catch { f[k].select?.(); toast("Select the text and copy it"); }
+      }));
+      const saveBtn = $("#pk-save", root);
+      if (!saveBtn) return;
+      const files = await photoFiles(w, 10); // prepared ahead so the tap can open the Share menu straight away
+      if (!root.isConnected) return;
+      saveBtn.disabled = false;
+      saveBtn.textContent = `Save ${files.length} photo${files.length === 1 ? "" : "s"}`;
+      saveBtn.addEventListener("click", async () => {
+        try {
+          const r = await shareFiles(files);
+          if (r === "unsupported") { for (const file of files) { saveBlob(file, file.name); await new Promise((res) => setTimeout(res, 300)); } toast("Photos downloaded"); }
+        } catch (e) { if (e?.name !== "AbortError") toast("Couldn't open the Share menu."); }
+      });
+    });
+  }
+
+  function openDealerSend(w) {
+    const photos = orderedPhotos(w);
+    openSheet(`Send to dealers — ${label(w)}`, `
+      <div class="note"><strong>Tip:</strong> make a <strong>WhatsApp broadcast list</strong> (or a group) of your dealers — then one send reaches all of them.</div>
+      <form class="form section" id="dl-form" novalidate autocomplete="off">
+        <label>Dealer price<input name="price" inputmode="decimal" value="${esc(num(w.dealerPrice) || "")}" placeholder="${num(w.askPrice) ? "retail " + esc(money0(num(w.askPrice))) : "dealer price"}"></label>
+        <label>Message<textarea name="msg" rows="8">${esc(dealerText(w))}</textarea></label>
+        ${photos.length ? `<label class="check"><input type="checkbox" name="withPhotos" checked> Include ${Math.min(photos.length, 6)} photo${Math.min(photos.length, 6) === 1 ? "" : "s"}</label>` : `<p class="muted" style="margin:0;font-size:13px">No photos yet — the message will go without photos.</p>`}
+        <div class="row-actions">
+          <button type="button" class="btn primary" id="dl-send" ${photos.length ? "disabled" : ""}>${photos.length ? "Getting photos…" : "Send"}</button>
+          <button type="button" class="btn" id="dl-copy">Copy message</button>
+        </div>
+        <p class="muted" style="font-size:12px;margin:0">If an app drops the text when you send photos, tap <em>Copy message</em> and paste it in.</p>
+      </form>
+    `, async (root) => {
+      const f = $("#dl-form", root);
+      let edited = false;
+      f.msg.addEventListener("input", () => { edited = true; });
+      f.price.addEventListener("change", () => {
+        w.dealerPrice = f.price.value.trim() === "" ? "" : num(f.price.value);
+        save();
+        if (!edited) f.msg.value = dealerText(w);
+      });
+      $("#dl-copy", root).addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(f.msg.value); toast("Message copied"); } catch { f.msg.select(); toast("Select the text and copy it"); }
+      });
+      const send = $("#dl-send", root);
+      const files = photos.length ? await photoFiles(w, 6) : [];
+      if (!root.isConnected) return;
+      send.disabled = false;
+      send.textContent = "Send";
+      send.addEventListener("click", async () => {
+        try {
+          const useFiles = f.withPhotos?.checked ? files : [];
+          const r = await shareFiles(useFiles, f.msg.value);
+          if (r === "unsupported") { await navigator.clipboard.writeText(f.msg.value).catch(() => {}); toast("Message copied — this device can't share photos from the app"); }
+        } catch (e) { if (e?.name !== "AbortError") toast("Couldn't open the Share menu."); }
+      });
+    });
   }
 
   /* ---------- Pre-ship check ---------- */
@@ -1379,6 +1545,14 @@
             <label style="margin-top:10px">ID shown (type &amp; number)<input name="sellerId" value="${esc(w.sellerId)}" placeholder="e.g. Driver's license ••••1234"></label>
           </details>
         </fieldset>
+        <fieldset>
+          <legend>Listing</legend>
+          <div class="grid2">
+            <label>Asking price (retail)<input name="askPrice" inputmode="decimal" value="${esc(w.askPrice ?? "")}" placeholder="for Marketplace"></label>
+            <label>Dealer price<input name="dealerPrice" inputmode="decimal" value="${esc(w.dealerPrice ?? "")}" placeholder="for dealers"></label>
+          </div>
+          <label>Listing notes<textarea name="listingNotes" rows="2" placeholder="e.g. Recently serviced · unpolished · extra links">${esc(w.listingNotes)}</textarea></label>
+        </fieldset>
         <label class="check"><input type="checkbox" id="is-sold" ${showSale ? "checked" : ""}> This watch is sold</label>
         <fieldset id="sale" ${showSale ? "" : "hidden"}>
           <legend>Sale</legend>
@@ -1530,7 +1704,7 @@
       f.addEventListener("submit", async (e) => {
         e.preventDefault();
         const data = Object.fromEntries(new FormData(f));
-        ["buyPrice", "extraCosts", "sellPrice", "sellFees"].forEach((k) => (data[k] = data[k] === "" ? "" : num(data[k])));
+        ["buyPrice", "extraCosts", "sellPrice", "sellFees", "askPrice", "dealerPrice"].forEach((k) => (data[k] = data[k] === "" ? "" : num(data[k])));
         Object.keys(data).forEach((k) => typeof data[k] === "string" && (data[k] = data[k].trim()));
         data.ref = data.ref.toUpperCase();
         data.status = soldBox.checked ? "sold" : "stock";
@@ -2005,6 +2179,10 @@
           <label>Website<input name="website" value="${esc(b.website)}"></label>
         </div>
         <label>Tax / business ID (optional, printed on bills of sale)<input name="taxId" value="${esc(b.taxId)}"></label>
+        <div class="grid2">
+          <label>Location for listings<input name="location" value="${esc(b.location)}" placeholder="e.g. Miami, FL"></label>
+          <label>Listing sign-off<input name="listingFooter" value="${esc(b.listingFooter)}" placeholder="e.g. Ships insured · DM for more photos"></label>
+        </div>
         <label>Sale terms — warranty &amp; return policy (bill of sale)<textarea name="terms" rows="4" placeholder="e.g. Returns accepted within 3 days of delivery if returned in the same condition. 12-month warranty on movement function, excluding water damage, impact and misuse.">${esc(b.terms)}</textarea></label>
         <label>Extra purchase terms (purchase agreement, optional)<textarea name="purchaseTerms" rows="3">${esc(b.purchaseTerms)}</textarea></label>
         <label>Thank-you letter message<textarea name="thankYou" rows="7">${esc(b.thankYou || DOCS.DEFAULT_THANKS)}</textarea></label>
