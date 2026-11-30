@@ -52,6 +52,18 @@
   </style>
 </head>
 <body>
+  <a id="backapp" href="./" style="display:none;position:fixed;left:12px;top:calc(env(safe-area-inset-top,0px) + 10px);z-index:9;align-items:center;gap:4px;background:rgba(255,255,255,.14);color:#fff;text-decoration:none;font:600 15px/1 -apple-system,system-ui,sans-serif;padding:9px 13px 9px 9px;border-radius:999px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)">&#8249; Back to app</a>
+  <script>
+    (function () {
+      var inApp = /[?&]inapp=1/.test(location.search);
+      var standalone = navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
+      if (!inApp && standalone) {
+        var b = document.getElementById("backapp");
+        b.style.display = "inline-flex";
+        b.addEventListener("click", function (e) { if (history.length > 1) { e.preventDefault(); history.back(); } });
+      }
+    })();
+  </script>
   <div class="top"><img src="logo-silver.png" alt="CIG Timepieces"><br>
     <span class="badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>CIG Verified</span></div>
   <div class="wrap" id="app"><div class="msg">Loading certificate…</div></div>

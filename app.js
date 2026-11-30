@@ -5,8 +5,8 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "2.7";
-  const WHATS_NEW = "CIG Verified: pick watch photos and your timegrapher photo in two separate steps.";
+  const APP_VERSION = "2.8";
+  const WHATS_NEW = "CIG Verified: Open page now opens inside the app with a Back button.";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -1213,7 +1213,7 @@
       ${v.id ? `<div class="okbox"><strong>Published.</strong> Certificate ${esc(v.id)} · updated ${esc(fmtWhen(v.publishedAt))}</div>
         <div class="v-link"><input readonly value="${esc(verifiedLink(v.id))}" aria-label="Certificate link"></div>
         <div class="row-actions" style="margin:8px 0 4px">
-          <a class="btn small" href="${esc(verifiedLink(v.id))}" target="_blank" rel="noopener">Open page</a>
+          <button type="button" class="btn small" id="v-open">Open page</button>
           <button type="button" class="btn small" id="v-copy">Copy link</button>
           <button type="button" class="btn small primary" id="v-card">QR card (PDF)</button>
         </div>`
@@ -1267,6 +1267,7 @@
         try { await navigator.clipboard.writeText(verifiedLink(v.id)); toast("Link copied"); } catch { toast("Select the link and copy it"); }
       });
       $("#v-card", root)?.addEventListener("click", () => verifiedCard(w, v.id));
+      $("#v-open", root)?.addEventListener("click", () => openPageView("What the buyer sees", verifiedLink(v.id)));
       $("#v-publish", root).addEventListener("click", async () => {
         const id = v.id || newCertId();
         busy("Publishing certificate…");
@@ -1648,6 +1649,21 @@
     dlg.addEventListener("cancel", (e) => { e.preventDefault(); closeDocView(); }, { once: true });
     if (!dlg.open) dlg.showModal();
     // Let the phone's back gesture / back button close the document too.
+    try { history.pushState({ cigDoc: true }, ""); docHistory = true; } catch { docHistory = false; }
+  }
+  /* A web page (like the buyer's certificate) shown inside the app, with Back. */
+  function openPageView(title, url) {
+    const dlg = $("#docview");
+    dlg.innerHTML = `
+      <div class="docview-bar">
+        <button type="button" class="docview-back" id="doc-back" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg><span>Back</span></button>
+        <div class="docview-title">${esc(title)}</div>
+      </div>
+      <iframe class="docview-frame page" id="doc-frame" title="${esc(title)}"></iframe>`;
+    $("#doc-frame", dlg).src = url + (url.includes("?") ? "&" : "?") + "inapp=1";
+    $("#doc-back", dlg).addEventListener("click", closeDocView);
+    dlg.addEventListener("cancel", (e) => { e.preventDefault(); closeDocView(); }, { once: true });
+    if (!dlg.open) dlg.showModal();
     try { history.pushState({ cigDoc: true }, ""); docHistory = true; } catch { docHistory = false; }
   }
   function closeDocView(fromHistory) {

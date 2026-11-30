@@ -713,3 +713,5 @@ dialog.docview::backdrop { background: #000; }
 .sign-toggle button + button { border-left: 1px solid var(--line); }
 .sign-toggle button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
 .sign-toggle button:disabled { cursor: default; }
+
+.docview-frame.page { background: #0b0b0c; }
