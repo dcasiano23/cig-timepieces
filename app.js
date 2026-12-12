@@ -5,8 +5,8 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "2.9";
-  const WHATS_NEW = "Quick add: type or say \"Bought…\" or \"Sold…\" and the app fills in the rest. Tap ⚡ Quick at the top.";
+  const APP_VERSION = "2.9.1";
+  const WHATS_NEW = "Quick add keeps model numbers like Datejust 41 and Black Bay 58.";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
   const $ = (sel, root = document) => root.querySelector(sel);

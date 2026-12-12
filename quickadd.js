@@ -257,7 +257,9 @@ window.QuickAdd = (() => {
       const rest = lower.slice(i + k.length + 2).split(/\s+/);
       const words = [];
       for (const w of rest) {
-        if (!w || STOP.has(w) || /^\d/.test(w) || (/\d/.test(w) && w.length >= 5)) break;
+        // A 2-digit number belongs to the model ("Datejust 41", "Black Bay 58"); a year or price ends it.
+        const size = /^\d{2}$/.test(w) && words.length;
+        if (!w || STOP.has(w) || (/^\d/.test(w) && !size) || (/\d/.test(w) && w.length >= 5)) break;
         words.push(w);
         if (words.length >= 4) break;
       }
