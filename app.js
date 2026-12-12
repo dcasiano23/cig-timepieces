@@ -5,8 +5,8 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "2.9.2";
-  const WHATS_NEW = "Quick add reads dictated prices correctly (\"21:50 bucks\" = $2,150, \"two thousand two hundred\" = $2,200).";
+  const APP_VERSION = "2.9.3";
+  const WHATS_NEW = "Removed the Needs details tags.";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -290,13 +290,6 @@
   const profit = (w) => (isSold(w) ? netProceeds(w) - costBasis(w) : null);
   const label = (w) => [w.brand, w.model].filter(Boolean).join(" ") || "Untitled watch";
   const blankVal = (v) => v === "" || v == null;
-  /* Details still to fill in — mostly for watches saved with Quick add. */
-  const missingDetails = (w) => [
-    !w.ref && "reference",
-    !w.serial && "serial",
-    blankVal(w.buyPrice) && "price paid",
-    isSold(w) && blankVal(w.sellPrice) && "sale price",
-  ].filter(Boolean);
 
   /* ---------- Pictures (your own photos only) ---------- */
 
@@ -544,12 +537,6 @@
         </div>
       </div>
 
-      ${(() => {
-        const need = db.watches.filter((w) => missingDetails(w).length);
-        if (!need.length) return "";
-        const noCost = s.sold.filter((w) => blankVal(w.buyPrice)).length;
-        return `<div class="warnbox needs" style="margin-bottom:12px"><strong>${need.length} watch${need.length === 1 ? "" : "es"} need${need.length === 1 ? "s" : ""} details</strong>${noCost ? ` — ${noCost} sold this month without a price paid, so this month's profit is too high until you add it` : ""}. <button type="button" class="linkbtn" id="go-details">Show them</button></div>`;
-      })()}
       <div class="stats">
         <div class="card stat hero">
           <div class="label">Net profit</div>
@@ -603,7 +590,6 @@
     $$("[data-m]").forEach((b) => b.addEventListener("click", () => { ui.month = shiftMonth(ui.month, +b.dataset.m); render(); }));
     $$("[data-goto]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); ui.month = a.dataset.goto; render(); window.scrollTo({ top: 0 }); }));
     $("#copy-month").addEventListener("click", () => copyText(monthSummary(ui.month)));
-    $("#go-details")?.addEventListener("click", () => { ui.filter = "details"; ui.q = ""; location.hash = "#inventory"; });
     $("#csv-month").addEventListener("click", () => download(`sales-${ui.month}.csv`, toCSV(s.sold), "text/csv"));
     bindItems(view);
     const box = $("#chart");
@@ -714,7 +700,7 @@
     const m = mediaFor(w.id);
     const nP = m.filter((x) => x.kind === "photo").length, nV = m.filter((x) => x.kind === "video").length;
     return `<button class="wcard" type="button" data-id="${w.id}">
-      <div class="wcard-pic">${pictureHTML(w)}<div class="wcard-tags">${statusBadge(w)}${warnDot(w)}${shipBadge(w)}${missingDetails(w).length ? `<span class="badge warn" title="Needs: ${esc(missingDetails(w).join(", "))}">Needs details</span>` : ""}</div>
+      <div class="wcard-pic">${pictureHTML(w)}<div class="wcard-tags">${statusBadge(w)}${warnDot(w)}${shipBadge(w)}</div>
         ${nP || nV ? `<span class="photo-count">${nP ? `${cameraIcon}${nP}` : ""}${nV ? `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg>${nV}` : ""}</span>` : ""}
       </div>
       <div class="wcard-body">
@@ -743,7 +729,7 @@
       </div>
       <div class="toolbar">
         <div class="chips grow" role="group" aria-label="Filter">
-          ${[["all", "All"], ["stock", "In stock"], ["sold", "Sold (past)"], ["details", "Needs details"], ["check", "Needs check"], ["unshipped", "Sold, no pre-ship check"]].map(([k, t]) => `<button class="chip" data-f="${k}" aria-pressed="${ui.filter === k}">${t}</button>`).join("")}
+          ${[["all", "All"], ["stock", "In stock"], ["sold", "Sold (past)"], ["check", "Needs check"], ["unshipped", "Sold, no pre-ship check"]].map(([k, t]) => `<button class="chip" data-f="${k}" aria-pressed="${ui.filter === k}">${t}</button>`).join("")}
         </div>
         <select id="sort" aria-label="Sort">
           ${[["recent", "Most recent"], ["brand", "Brand A–Z"], ["profit", "Highest profit"], ["cost", "Highest cost"], ["age", "Longest in stock"]].map(([k, t]) => `<option value="${k}" ${ui.sort === k ? "selected" : ""}>${t}</option>`).join("")}
@@ -767,7 +753,7 @@
   function drawList() {
     const f = ui.filter;
     let list = db.watches.filter((w) =>
-      f === "all" ? true : f === "sold" ? isSold(w) : f === "details" ? missingDetails(w).length > 0 : f === "check" ? lookOf(w).warnings.length > 0 : f === "unshipped" ? isSold(w) && !lastLocked(w) : !isSold(w));
+      f === "all" ? true : f === "sold" ? isSold(w) : f === "check" ? lookOf(w).warnings.length > 0 : f === "unshipped" ? isSold(w) && !lastLocked(w) : !isSold(w));
     if (ui.q.trim()) list = list.filter((w) => matches(haystack(w), ui.q));
     const lastDate = (w) => (isSold(w) ? w.sellDate : w.buyDate) || "";
     const sorters = {
@@ -895,7 +881,6 @@
       </div>
 
       ${warnings.length ? `<div class="warnbox"><strong>Check this watch</strong>${warnings.map((t) => `<p>${esc(t)}</p>`).join("")}</div>` : ""}
-      ${missingDetails(w).length ? `<div class="warnbox needs"><strong>Needs details:</strong> ${esc(missingDetails(w).join(", "))}${missingDetails(w).includes("price paid") && isSold(w) ? ` — until you add what you paid, profit counts the full sale price` : ""}. <button type="button" class="linkbtn" id="w-fill">Fill in now</button></div>` : ""}
 
       <div class="row-actions" style="margin:14px 0 6px">
         ${isSold(w) ? "" : `<button class="btn primary" id="w-sell">Mark sold</button>`}
@@ -1010,7 +995,6 @@
       $("#w-verified", root)?.addEventListener("click", () => openVerified(w));
       $("#w-sell", root)?.addEventListener("click", () => editWatch(w, { sell: true }));
       $("#w-edit", root).addEventListener("click", () => editWatch(w));
-      $("#w-fill", root)?.addEventListener("click", () => editWatch(w));
       $("#w-again", root).addEventListener("click", () => editWatch({ brand: w.brand, model: w.model, ref: w.ref, look: { ...(w.look || {}) } }));
       $("#w-comps", root).addEventListener("click", () => goMarket(w.ref || label(w)));
       $("#w-post", root)?.addEventListener("click", () => openPostKit(w));
@@ -2016,9 +2000,7 @@
             head = `<span class="qa-kind buy">Bought</span> ${esc(label(f))}${f.ref ? ` <span class="muted">${esc(f.ref)}</span>` : ""}`;
             add("Paid", moneyTxt(f.buyPrice)); add("Extra", moneyTxt(f.extraCosts)); add("From", f.buyFrom); add("Serial", f.serial);
             add("Year", f.year); add("Set", f.set); add("Condition", f.condition); add("Paid by", f.buyPayment); add("Date", e.date && fmtDate(e.date));
-            const miss = [!f.ref && "reference", !f.serial && "serial", blankVal(f.buyPrice) && "price paid"].filter(Boolean);
             if (!f.brand && !f.model && !f.ref) warn = "I couldn't tell which watch — add the reference or the brand and model.";
-            else if (miss.length) warn = `Fill in later: ${miss.join(", ")}`;
             ready++;
           } else {
             const ids = e.match?.ids || [];
@@ -2104,9 +2086,8 @@
         try { localStorage.removeItem(QA_DRAFT); } catch {}
         closeSheet();
         render();
-        const need = touched.map((id) => db.watches.find((x) => x.id === id)).filter((w) => w && missingDetails(w).length).length;
         const parts = [added && `${added} bought`, sold && `${sold} sold`].filter(Boolean).join(", ");
-        toast(`Saved: ${parts}${need ? ` · ${need} need${need === 1 ? "s" : ""} details` : ""}`, {
+        toast(`Saved: ${parts}`, {
           ms: 7000,
           action: { label: "Undo", fn: () => { db.watches = JSON.parse(before); save(); render(); toast("Undone"); } },
         });
