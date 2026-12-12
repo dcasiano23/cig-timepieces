@@ -715,3 +715,23 @@ dialog.docview::backdrop { background: #000; }
 .sign-toggle button:disabled { cursor: default; }
 
 .docview-frame.page { background: #0b0b0c; }
+
+/* Quick add */
+.top-actions { display: flex; gap: 8px; align-items: center; }
+.qa-text { width: 100%; min-height: 110px; font-size: 16px; line-height: 1.45; }
+.qa-preview { display: grid; gap: 10px; margin-top: 12px; }
+.qa-item { border: 1px solid var(--line); border-radius: 14px; padding: 12px; background: var(--surface); }
+.qa-head { font-weight: 700; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.qa-kind { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; font-weight: 800; padding: 3px 8px; border-radius: 999px; }
+.qa-kind.buy { background: var(--badge-stock-bg); color: var(--badge-stock-fg); }
+.qa-kind.sale { background: var(--badge-sold-bg); color: var(--badge-sold-fg); }
+.qa-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.qa-chip { font-size: 13px; background: var(--surface-2); border-radius: 8px; padding: 4px 8px; }
+.qa-chip span { color: var(--muted); margin-right: 4px; font-size: 12px; }
+.qa-pick { display: block; margin-top: 10px; font-size: 13px; color: var(--muted); }
+.qa-pick select { width: 100%; margin-top: 4px; }
+.qa-warn { margin-top: 8px; font-size: 13px; color: var(--warn); }
+.qa-help { margin-top: 14px; font-size: 13px; color: var(--muted); }
+.qa-help ul { padding-left: 18px; margin: 8px 0 0; }
+.qa-help li { margin: 4px 0; }
+.warnbox.needs .linkbtn { display: inline; padding: 0; margin: 0; }

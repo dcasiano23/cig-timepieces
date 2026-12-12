@@ -5,8 +5,8 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "2.8";
-  const WHATS_NEW = "CIG Verified: Open page now opens inside the app with a Back button.";
+  const APP_VERSION = "2.9";
+  const WHATS_NEW = "Quick add: type or say \"Bought…\" or \"Sold…\" and the app fills in the rest. Tap ⚡ Quick at the top.";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -289,6 +289,14 @@
   const netProceeds = (w) => num(w.sellPrice) - num(w.sellFees);
   const profit = (w) => (isSold(w) ? netProceeds(w) - costBasis(w) : null);
   const label = (w) => [w.brand, w.model].filter(Boolean).join(" ") || "Untitled watch";
+  const blankVal = (v) => v === "" || v == null;
+  /* Details still to fill in — mostly for watches saved with Quick add. */
+  const missingDetails = (w) => [
+    !w.ref && "reference",
+    !w.serial && "serial",
+    blankVal(w.buyPrice) && "price paid",
+    isSold(w) && blankVal(w.sellPrice) && "sale price",
+  ].filter(Boolean);
 
   /* ---------- Pictures (your own photos only) ---------- */
 
@@ -536,6 +544,12 @@
         </div>
       </div>
 
+      ${(() => {
+        const need = db.watches.filter((w) => missingDetails(w).length);
+        if (!need.length) return "";
+        const noCost = s.sold.filter((w) => blankVal(w.buyPrice)).length;
+        return `<div class="warnbox needs" style="margin-bottom:12px"><strong>${need.length} watch${need.length === 1 ? "" : "es"} need${need.length === 1 ? "s" : ""} details</strong>${noCost ? ` — ${noCost} sold this month without a price paid, so this month's profit is too high until you add it` : ""}. <button type="button" class="linkbtn" id="go-details">Show them</button></div>`;
+      })()}
       <div class="stats">
         <div class="card stat hero">
           <div class="label">Net profit</div>
@@ -589,6 +603,7 @@
     $$("[data-m]").forEach((b) => b.addEventListener("click", () => { ui.month = shiftMonth(ui.month, +b.dataset.m); render(); }));
     $$("[data-goto]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); ui.month = a.dataset.goto; render(); window.scrollTo({ top: 0 }); }));
     $("#copy-month").addEventListener("click", () => copyText(monthSummary(ui.month)));
+    $("#go-details")?.addEventListener("click", () => { ui.filter = "details"; ui.q = ""; location.hash = "#inventory"; });
     $("#csv-month").addEventListener("click", () => download(`sales-${ui.month}.csv`, toCSV(s.sold), "text/csv"));
     bindItems(view);
     const box = $("#chart");
@@ -699,7 +714,7 @@
     const m = mediaFor(w.id);
     const nP = m.filter((x) => x.kind === "photo").length, nV = m.filter((x) => x.kind === "video").length;
     return `<button class="wcard" type="button" data-id="${w.id}">
-      <div class="wcard-pic">${pictureHTML(w)}<div class="wcard-tags">${statusBadge(w)}${warnDot(w)}${shipBadge(w)}</div>
+      <div class="wcard-pic">${pictureHTML(w)}<div class="wcard-tags">${statusBadge(w)}${warnDot(w)}${shipBadge(w)}${missingDetails(w).length ? `<span class="badge warn" title="Needs: ${esc(missingDetails(w).join(", "))}">Needs details</span>` : ""}</div>
         ${nP || nV ? `<span class="photo-count">${nP ? `${cameraIcon}${nP}` : ""}${nV ? `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg>${nV}` : ""}</span>` : ""}
       </div>
       <div class="wcard-body">
@@ -728,7 +743,7 @@
       </div>
       <div class="toolbar">
         <div class="chips grow" role="group" aria-label="Filter">
-          ${[["all", "All"], ["stock", "In stock"], ["sold", "Sold (past)"], ["check", "Needs check"], ["unshipped", "Sold, no pre-ship check"]].map(([k, t]) => `<button class="chip" data-f="${k}" aria-pressed="${ui.filter === k}">${t}</button>`).join("")}
+          ${[["all", "All"], ["stock", "In stock"], ["sold", "Sold (past)"], ["details", "Needs details"], ["check", "Needs check"], ["unshipped", "Sold, no pre-ship check"]].map(([k, t]) => `<button class="chip" data-f="${k}" aria-pressed="${ui.filter === k}">${t}</button>`).join("")}
         </div>
         <select id="sort" aria-label="Sort">
           ${[["recent", "Most recent"], ["brand", "Brand A–Z"], ["profit", "Highest profit"], ["cost", "Highest cost"], ["age", "Longest in stock"]].map(([k, t]) => `<option value="${k}" ${ui.sort === k ? "selected" : ""}>${t}</option>`).join("")}
@@ -752,7 +767,7 @@
   function drawList() {
     const f = ui.filter;
     let list = db.watches.filter((w) =>
-      f === "all" ? true : f === "sold" ? isSold(w) : f === "check" ? lookOf(w).warnings.length > 0 : f === "unshipped" ? isSold(w) && !lastLocked(w) : !isSold(w));
+      f === "all" ? true : f === "sold" ? isSold(w) : f === "details" ? missingDetails(w).length > 0 : f === "check" ? lookOf(w).warnings.length > 0 : f === "unshipped" ? isSold(w) && !lastLocked(w) : !isSold(w));
     if (ui.q.trim()) list = list.filter((w) => matches(haystack(w), ui.q));
     const lastDate = (w) => (isSold(w) ? w.sellDate : w.buyDate) || "";
     const sorters = {
@@ -880,6 +895,7 @@
       </div>
 
       ${warnings.length ? `<div class="warnbox"><strong>Check this watch</strong>${warnings.map((t) => `<p>${esc(t)}</p>`).join("")}</div>` : ""}
+      ${missingDetails(w).length ? `<div class="warnbox needs"><strong>Needs details:</strong> ${esc(missingDetails(w).join(", "))}${missingDetails(w).includes("price paid") && isSold(w) ? ` — until you add what you paid, profit counts the full sale price` : ""}. <button type="button" class="linkbtn" id="w-fill">Fill in now</button></div>` : ""}
 
       <div class="row-actions" style="margin:14px 0 6px">
         ${isSold(w) ? "" : `<button class="btn primary" id="w-sell">Mark sold</button>`}
@@ -994,6 +1010,7 @@
       $("#w-verified", root)?.addEventListener("click", () => openVerified(w));
       $("#w-sell", root)?.addEventListener("click", () => editWatch(w, { sell: true }));
       $("#w-edit", root).addEventListener("click", () => editWatch(w));
+      $("#w-fill", root)?.addEventListener("click", () => editWatch(w));
       $("#w-again", root).addEventListener("click", () => editWatch({ brand: w.brand, model: w.model, ref: w.ref, look: { ...(w.look || {}) } }));
       $("#w-comps", root).addEventListener("click", () => goMarket(w.ref || label(w)));
       $("#w-post", root)?.addEventListener("click", () => openPostKit(w));
@@ -1944,6 +1961,150 @@
     });
   }
 
+  /* ---------- Quick add: one typed or dictated line per watch ---------- */
+
+  const QA_DRAFT = "cig-quickadd-draft";
+  function openQuickAdd() {
+    const QA = window.QuickAdd;
+    let draft = "";
+    try { draft = localStorage.getItem(QA_DRAFT) || ""; } catch {}
+    const choices = {}; // sale line text -> chosen watch id, or "new"
+    let entries = [];
+    const stockNow = () => db.watches.filter((w) => !isSold(w));
+    const ctx = () => ({
+      lookup: refInfo,
+      knownRefs: new Set(db.watches.map((w) => normRef(w.ref)).filter(Boolean)),
+      stock: stockNow(),
+      today: today(),
+    });
+    const moneyTxt = (v) => (v == null || v === "" ? "" : money0(v));
+
+    openSheet("Quick add", `
+      <p class="muted" style="margin-top:0">One line per watch. Type it, or tap the <strong>microphone</strong> on your keyboard and say it. Fill in the rest later.</p>
+      <textarea id="qa-text" class="qa-text" rows="4" autocapitalize="sentences" placeholder="Bought 126610LN serial 7X4Q1A2B full set $11,200 from Mike, wire&#10;Sold the Avenger GMT for $3,400 to Carlos, Zelle">${esc(draft)}</textarea>
+      <div id="qa-preview" class="qa-preview" aria-live="polite"></div>
+      <div class="actions">
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="button" class="btn primary" id="qa-save" disabled>Save</button>
+      </div>
+      <details class="qa-help"><summary>What you can say</summary>
+        <ul>
+          <li><strong>Bought</strong> or <strong>Sold</strong> starts the line.</li>
+          <li>The <strong>reference</strong> (126610LN) fills in brand, model and case. For a sale you can just name the watch: "the Avenger", "the sub".</li>
+          <li><strong>Prices:</strong> $11,200 · 11.2k · "for 11200". Also "fees 40", "shipping 25", "plus 300 service".</li>
+          <li><strong>serial</strong> 7X4Q1A2B · <strong>from</strong> Mike · <strong>to</strong> Carlos · year 2023</li>
+          <li>Full set / papers only / box only / watch only · unworn · wire, Zelle, cash, card, PayPal · eBay, Chrono24, Instagram</li>
+          <li>Dates: yesterday · 12/3 · Dec 3 (otherwise today)</li>
+          <li>Sold one that isn't in the app? Add what you paid: "Sold Omega Speedmaster for 6200, paid 5100, to Leo".</li>
+        </ul>
+      </details>
+    `, (root) => {
+      const ta = $("#qa-text", root), box = $("#qa-preview", root), saveBtn = $("#qa-save", root);
+      const optionFor = (w) => `${label(w)}${w.ref ? " · " + w.ref : ""}${w.serial ? " · ••" + String(w.serial).slice(-4) : ""}${!blankVal(w.buyPrice) ? " · paid " + money0(w.buyPrice) : ""}`;
+
+      function draw() {
+        try { localStorage.setItem(QA_DRAFT, ta.value); } catch {}
+        const c = ctx();
+        entries = QA.split(ta.value).map((line) => QA.parse(line, c));
+        let ready = 0;
+        box.innerHTML = entries.map((e, i) => {
+          const f = e.f;
+          const chips = [];
+          const add = (k, v) => v && chips.push(`<span class="qa-chip"><span>${k}</span>${esc(v)}</span>`);
+          let head = "", warn = "", picker = "";
+          if (e.kind === "buy") {
+            head = `<span class="qa-kind buy">Bought</span> ${esc(label(f))}${f.ref ? ` <span class="muted">${esc(f.ref)}</span>` : ""}`;
+            add("Paid", moneyTxt(f.buyPrice)); add("Extra", moneyTxt(f.extraCosts)); add("From", f.buyFrom); add("Serial", f.serial);
+            add("Year", f.year); add("Set", f.set); add("Condition", f.condition); add("Paid by", f.buyPayment); add("Date", e.date && fmtDate(e.date));
+            const miss = [!f.ref && "reference", !f.serial && "serial", blankVal(f.buyPrice) && "price paid"].filter(Boolean);
+            if (!f.brand && !f.model && !f.ref) warn = "I couldn't tell which watch — add the reference or the brand and model.";
+            else if (miss.length) warn = `Fill in later: ${miss.join(", ")}`;
+            ready++;
+          } else {
+            const ids = e.match?.ids || [];
+            const key = e.raw;
+            if (!(key in choices)) choices[key] = ids.length === 1 ? ids[0] : ids.length ? "" : "new";
+            const pick = choices[key];
+            const w = db.watches.find((x) => x.id === pick);
+            const stock = stockNow();
+            const top = [...ids, ...(e.match?.others || [])].map((id) => stock.find((x) => x.id === id)).filter(Boolean);
+            picker = `<label class="qa-pick">Which watch?
+              <select data-pick="${i}">
+                ${pick === "" ? `<option value="" selected>Pick which one…</option>` : ""}
+                ${top.length ? `<optgroup label="Best matches">${top.map((x) => `<option value="${x.id}" ${x.id === pick ? "selected" : ""}>${esc(optionFor(x))}</option>`).join("")}</optgroup>` : ""}
+                <optgroup label="All in stock">${stock.filter((x) => !top.includes(x)).sort((p, q) => label(p).localeCompare(label(q))).map((x) => `<option value="${x.id}" ${x.id === pick ? "selected" : ""}>${esc(optionFor(x))}</option>`).join("")}</optgroup>
+                <option value="new" ${pick === "new" ? "selected" : ""}>Not in the app — add it as bought &amp; sold</option>
+              </select></label>`;
+            const name = w ? label(w) : label(f);
+            head = `<span class="qa-kind sale">Sold</span> ${esc(name)}${(w?.ref || f.ref) ? ` <span class="muted">${esc(w?.ref || f.ref)}</span>` : ""}`;
+            add("Sold for", moneyTxt(f.sellPrice)); add("Fees", moneyTxt(f.sellFees)); add("To", f.soldTo); add("Paid by", f.sellPayment);
+            add("Via", f.soldVia); add("Date", e.date && fmtDate(e.date));
+            if (pick === "new") add("Paid", moneyTxt(f.buyPrice));
+            const cost = w ? costBasis(w) + (blankVal(w.buyPrice) && !blankVal(f.buyPrice) ? num(f.buyPrice) : 0) : (blankVal(f.buyPrice) ? null : num(f.buyPrice));
+            if (!blankVal(f.sellPrice) && cost != null && (w ? !(blankVal(w.buyPrice) && blankVal(f.buyPrice)) : true)) add("Profit", money0(num(f.sellPrice) - num(f.sellFees) - cost));
+            if (pick === "") warn = "Two or more watches match — pick which one you sold.";
+            else if (blankVal(f.sellPrice)) warn = "No sale price yet — fill it in later.";
+            else if (pick === "new" && blankVal(f.buyPrice)) warn = "Not in the app, and no price paid — add it later so profit is right (or say \"paid 2800\").";
+            else if (w && blankVal(w.buyPrice) && blankVal(f.buyPrice)) warn = "This watch has no price paid yet — add it so profit is right.";
+            if (pick !== "") ready++;
+          }
+          return `<div class="qa-item">${head ? `<div class="qa-head">${head}</div>` : ""}${chips.length ? `<div class="qa-chips">${chips.join("")}</div>` : ""}${picker}${warn ? `<div class="qa-warn">${esc(warn)}</div>` : ""}</div>`;
+        }).join("");
+        saveBtn.disabled = !entries.length || ready !== entries.length;
+        saveBtn.textContent = entries.length > 1 ? `Save ${entries.length}` : "Save";
+        $$("[data-pick]", box).forEach((s) => s.addEventListener("change", () => { choices[entries[+s.dataset.pick].raw] = s.value; draw(); }));
+      }
+      let timer;
+      ta.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(draw, 150); });
+      draw();
+      if (!draft) setTimeout(() => ta.focus(), 60);
+
+      saveBtn.addEventListener("click", () => {
+        const before = JSON.stringify(db.watches);
+        const now = new Date().toISOString();
+        const str = (v) => (v == null ? "" : String(v));
+        const price = (v) => (v == null || v === "" ? "" : num(v));
+        const looks = (ref) => { const { spec } = CAT.resolve({ ref, look: {} }, db.refLooks); return { dial: spec.dial, strap: spec.strap }; };
+        const note = (old, raw) => [str(old).trim(), `Quick add: ${raw}`].filter(Boolean).join("\n");
+        let added = 0, sold = 0;
+        const touched = [];
+        for (const e of entries) {
+          const f = e.f;
+          const base = { brand: str(f.brand), model: str(f.model), ref: str(f.ref).toUpperCase(), caseInfo: str(f.caseInfo), serial: str(f.serial), year: str(f.year),
+            condition: str(f.condition), set: str(f.set), buyFrom: str(f.buyFrom), buyPayment: str(f.buyPayment), buyPrice: price(f.buyPrice), extraCosts: price(f.extraCosts) };
+          if (e.kind === "buy") {
+            const w = { id: uid(), created: now, checks: [], status: "stock", buyDate: e.date || today(), ...base, look: looks(base.ref), notes: note("", e.raw) };
+            db.watches.push(w); touched.push(w.id); added++;
+            continue;
+          }
+          const sale = { status: "sold", sellDate: e.date || today(), sellPrice: price(f.sellPrice), sellFees: price(f.sellFees), soldTo: str(f.soldTo), sellPayment: str(f.sellPayment), soldVia: str(f.soldVia) };
+          const pick = choices[e.raw];
+          const w = pick && pick !== "new" && db.watches.find((x) => x.id === pick);
+          if (w) {
+            Object.assign(w, sale, { updated: now, notes: note(w.notes, e.raw) });
+            if (blankVal(w.buyPrice) && !blankVal(base.buyPrice)) w.buyPrice = base.buyPrice;
+            if (!w.serial && base.serial) w.serial = base.serial;
+            touched.push(w.id);
+          } else {
+            const nw = { id: uid(), created: now, checks: [], buyDate: "", ...base, look: looks(base.ref), ...sale, notes: note("", e.raw) };
+            db.watches.push(nw); touched.push(nw.id);
+          }
+          sold++;
+        }
+        save();
+        try { localStorage.removeItem(QA_DRAFT); } catch {}
+        closeSheet();
+        render();
+        const need = touched.map((id) => db.watches.find((x) => x.id === id)).filter((w) => w && missingDetails(w).length).length;
+        const parts = [added && `${added} bought`, sold && `${sold} sold`].filter(Boolean).join(", ");
+        toast(`Saved: ${parts}${need ? ` · ${need} need${need === 1 ? "s" : ""} details` : ""}`, {
+          ms: 7000,
+          action: { label: "Undo", fn: () => { db.watches = JSON.parse(before); save(); render(); toast("Undone"); } },
+        });
+      });
+    });
+  }
+
   /* ---------- Market comps ---------- */
 
   function renderMarket() {
@@ -2694,6 +2855,7 @@
   
 
   $("#btn-add").addEventListener("click", () => editWatch());
+  $("#btn-quick").addEventListener("click", openQuickAdd);
   applyTheme();
   renderBrand();
   route();

@@ -17,10 +17,16 @@
 <body>
   <header class="topbar">
     <div class="brand" id="brand" aria-label="CIG Timepieces"></div>
+    <div class="top-actions">
+    <button class="btn" id="btn-quick" type="button" aria-label="Quick add">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg>
+      <span>Quick</span>
+    </button>
     <button class="btn primary" id="btn-add" type="button">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       <span>Add watch</span>
     </button>
+    </div>
   </header>
 
   <nav class="tabs" id="tabs" aria-label="Sections">
@@ -58,6 +64,7 @@
   <noscript><p style="padding:16px">This app needs JavaScript.</p></noscript>
   <script src="catalog.js"></script>
   <script src="docs.js"></script>
+  <script src="quickadd.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
