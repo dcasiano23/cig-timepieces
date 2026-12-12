@@ -73,9 +73,41 @@ window.QuickAdd = (() => {
       .filter((s) => /[a-z0-9]/i.test(s));
   }
 
+  /* What iPhone dictation does to spoken prices:
+     "twenty-one fifty bucks" -> "21:50 back", "two thousand two hundred" stays in words. */
+  const SMALL = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11,
+    twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20,
+    thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+  const SCALE = { hundred: 100, thousand: 1000, million: 1000000 };
+  const NUMWORD = `(?:${[...Object.keys(SMALL), ...Object.keys(SCALE)].join("|")})`;
+  const NUMRUN = new RegExp(`\\b${NUMWORD}(?:[\\s-]+(?:and[\\s-]+)?${NUMWORD})*\\b`, "gi");
+  function wordsValue(run) {
+    let total = 0, cur = 0;
+    for (const w of run.toLowerCase().split(/[\s-]+/).filter((x) => x && x !== "and")) {
+      if (w in SMALL) {
+        const v = SMALL[w];
+        // "twenty-one fifty" = 2150, "fifty-five hundred" = 5500, "twenty-five" = 25
+        if (v >= 10 && cur > 0 && cur % 100 !== 0) cur = cur * 100 + v;
+        else cur += v;
+      } else if (w === "hundred") cur = (cur || 1) * 100;
+      else { total += (cur || 1) * SCALE[w]; cur = 0; }
+    }
+    return total + cur;
+  }
+  function fromSpeech(s) {
+    return String(s)
+      .replace(/\ba\s+(hundred|thousand)\b/gi, "one $1")
+      .replace(NUMRUN, (m) => String(wordsValue(m)))
+      // a price written like a clock: "21:50" -> 2150 (but not "3:30 pm")
+      .replace(/\b(\d{1,3}):(\d{2})\b(?!\s*(?:am|pm|a\.m|p\.m))/gi, "$1$2")
+      // "bucks" heard as "back(s)"
+      .replace(/(\d)\s*(?:bucks?|backs?)\b/gi, "$1 dollars");
+  }
+
   /* ctx: { lookup(ref) -> {brand, model, caseInfo, how} | null, knownRefs: Set<normRef>, stock: [watch], today: "YYYY-MM-DD" } */
   function parse(line, ctx) {
     const raw = line;
+    line = fromSpeech(line);
     let t = " " + line + " ";
     const blank = (m) => " ".repeat(m.length);
     const out = { raw, kind: "buy", f: {}, notes: [] };
@@ -249,7 +281,7 @@ window.QuickAdd = (() => {
     }
 
     /* Brand & model from words, when there's no reference to go on. */
-    const lower = " " + fold(raw).replace(/[^a-z0-9&.' -]/g, " ") + " ";
+    const lower = " " + fold(line).replace(/[^a-z0-9&.' -]/g, " ") + " ";
     for (const [k, v] of BRANDS) {
       const i = lower.indexOf(" " + k + " ");
       if (i < 0) continue;
@@ -281,7 +313,11 @@ window.QuickAdd = (() => {
     if (!f.model && out.modelWords) f.model = cap(out.modelWords).replace(/\bGmt\b/g, "GMT").replace(/\bIi\b/g, "II");
 
     /* Which watch in stock a sale is about. */
-    if (out.kind === "sale") out.match = matchStock(raw, f, ctx.stock);
+    if (out.kind === "sale") out.match = matchStock(line, f, ctx.stock);
+    // Bought and sold in the same line: a watch you're entering now, not one already in stock (unless it's clearly the same one).
+    BUYWORD.lastIndex = 0;
+    out.flip = out.kind === "sale" && BUYWORD.test(t) && f.buyPrice !== undefined;
+    BUYWORD.lastIndex = 0;
     return out;
   }
 

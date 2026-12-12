@@ -5,8 +5,8 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "2.9.1";
-  const WHATS_NEW = "Quick add keeps model numbers like Datejust 41 and Black Bay 58.";
+  const APP_VERSION = "2.9.2";
+  const WHATS_NEW = "Quick add reads dictated prices correctly (\"21:50 bucks\" = $2,150, \"two thousand two hundred\" = $2,200).";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -2023,7 +2023,14 @@
           } else {
             const ids = e.match?.ids || [];
             const key = e.raw;
-            if (!(key in choices)) choices[key] = ids.length === 1 ? ids[0] : ids.length ? "" : "new";
+            if (!(key in choices)) {
+              if (e.flip) {
+                // "bought for X, sold for Y": only reuse a stock watch if it's clearly this one (same serial or same price paid).
+                const same = [...ids, ...(e.match?.others || [])].map((id) => db.watches.find((x) => x.id === id))
+                  .find((x) => x && ((f.serial && normRef(x.serial) === normRef(f.serial)) || (!blankVal(x.buyPrice) && num(x.buyPrice) === num(f.buyPrice))));
+                choices[key] = same ? same.id : "new";
+              } else choices[key] = ids.length === 1 ? ids[0] : ids.length ? "" : "new";
+            }
             const pick = choices[key];
             const w = db.watches.find((x) => x.id === pick);
             const stock = stockNow();
@@ -2048,6 +2055,8 @@
             else if (w && blankVal(w.buyPrice) && blankVal(f.buyPrice)) warn = "This watch has no price paid yet — add it so profit is right.";
             if (pick !== "") ready++;
           }
+          const low = ["buyPrice", "sellPrice"].filter((k) => !blankVal(f[k]) && num(f[k]) < 100);
+          if (low.length) warn = `${low.map((k) => money0(f[k])).join(" and ")} looks low for a watch — check the amount before saving.${warn ? " " + warn : ""}`;
           return `<div class="qa-item">${head ? `<div class="qa-head">${head}</div>` : ""}${chips.length ? `<div class="qa-chips">${chips.join("")}</div>` : ""}${picker}${warn ? `<div class="qa-warn">${esc(warn)}</div>` : ""}</div>`;
         }).join("");
         saveBtn.disabled = !entries.length || ready !== entries.length;
