@@ -5,8 +5,8 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "2.9.3";
-  const WHATS_NEW = "Removed the Needs details tags.";
+  const APP_VERSION = "2.9.4";
+  const WHATS_NEW = "Removed the Needs details tags; the photo count moved so it no longer covers the tags.";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
   const $ = (sel, root = document) => root.querySelector(sel);

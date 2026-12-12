@@ -291,7 +291,7 @@ h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .wcard-pic { overflow: hidden; }
 .wcard-tags { position: absolute; left: 10px; top: 10px; display: flex; gap: 4px; flex-wrap: wrap; }
 .wcard-tags .badge { margin: 0; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
-.photo-count { position: absolute; right: 10px; top: 10px; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: #fff; background: rgba(0, 0, 0, 0.45); padding: 3px 7px; border-radius: 999px; }
+.photo-count { position: absolute; right: 10px; bottom: 10px; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: #fff; background: rgba(0, 0, 0, 0.45); padding: 3px 7px; border-radius: 999px; }
 .photo-count svg { width: 14px; height: 14px; }
 .wcard-body { padding: 12px 14px 14px; display: grid; gap: 1px; flex: 1; }
 .wcard .title { font: 600 16px/1.25 var(--serif); overflow-wrap: anywhere; }
