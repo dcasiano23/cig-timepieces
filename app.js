@@ -5,7 +5,7 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "2.9.4";
+  const APP_VERSION = "2.9.5";
   const WHATS_NEW = "Removed the Needs details tags; the photo count moved so it no longer covers the tags.";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
@@ -2077,7 +2077,7 @@
             if (!w.serial && base.serial) w.serial = base.serial;
             touched.push(w.id);
           } else {
-            const nw = { id: uid(), created: now, checks: [], buyDate: "", ...base, look: looks(base.ref), ...sale, notes: note("", e.raw) };
+            const nw = { id: uid(), created: now, checks: [], buyDate: e.flip ? (e.date || today()) : "", ...base, look: looks(base.ref), ...sale, notes: note("", e.raw) };
             db.watches.push(nw); touched.push(nw.id);
           }
           sold++;
