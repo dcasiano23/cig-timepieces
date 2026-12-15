@@ -211,6 +211,9 @@ window.WatchCatalog = (() => {
    (e.g. AP "15500ST" matches "15500ST.OO.1220ST.01", Patek "5711/1A" matches "5711/1A-010"). */
 window.WatchCatalog.REFDB = (() => {
   const ROWS = `
+210.30.42.20.06.001|Omega|Seamaster Diver 300M (gray dial, blue ceramic bezel)|42 mm steel
+210.30.42.20.01.001|Omega|Seamaster Diver 300M (black)|42 mm steel
+210.30.42.20.03.001|Omega|Seamaster Diver 300M (blue)|42 mm steel
 124060|Rolex|Submariner (no date)|41 mm Oystersteel
 126613LB|Rolex|Submariner Date|41 mm yellow Rolesor (steel & gold)
 126613LN|Rolex|Submariner Date|41 mm yellow Rolesor (steel & gold)
