@@ -14,6 +14,8 @@ window.QuickAdd = (() => {
   const SELL = /\b(sold|sell|selling|sale|flipped)\b/gi;
   const FEE = /\b(fees?|shipping|ship|shipped|commission)\b/gi;
   const EXTRA = /\b(plus|service[ds]?|servicing|polish(?:ed)?|repairs?|parts)\b/gi;
+  const WISH = /^\s*(?:watch\s*-?\s*list|watch|remember|wish(?:list)?|want(?:ed)?|follow[\s-]?up(?:\s+on)?|f\/u|interested(?:\s+in)?|keep\s+an\s+eye\s+on|buy\s+later|later)\b\s*:?/i;
+  const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
   const MONEYWORD = /\b(for|at|paid|cost|price|fees?|shipping|plus|@)\s*$/i;
 
   const BRANDS = [
@@ -61,7 +63,21 @@ window.QuickAdd = (() => {
     "trade", "card", "credit", "serial", "ref", "reference", "full", "set", "box", "papers", "and", "the", "a", "an", "it", "today",
     "yesterday", "fees", "fee", "shipping", "plus", "from", "to", "sold", "bought", "in", "of", "is", "was", "he", "she", "they",
     "them", "him", "her", "my", "his", "their", "who", "that", "this", "ebay", "chrono24", "instagram", "facebook", "marketplace",
-    "dealer", "unworn", "mint", "excellent", "new", "condition", "venmo", "insured", "fedex", "ups", "usps", "shipped", "watch"]);
+    "dealer", "unworn", "mint", "excellent", "new", "condition", "venmo", "insured", "fedex", "ups", "usps", "shipped", "watch",
+    "asking", "ask", "asks", "wants", "want", "follow", "up", "target", "offer", "offered", "next", "week", "listed", "has", "had",
+    "selling", "budget", "max", "maybe", "about", "around", "call", "text", "tomorrow", "link", "but", "if", "so", "says", "said"]);
+  /* Model names said without the brand: "the Datejust 41", "a Seamaster". */
+  const MODELS = [
+    ["submariner", "Rolex"], ["datejust", "Rolex"], ["daytona", "Rolex"], ["gmt-master", "Rolex"], ["gmt master", "Rolex"],
+    ["explorer", "Rolex"], ["day-date", "Rolex"], ["day date", "Rolex"], ["yacht-master", "Rolex"], ["yacht master", "Rolex"],
+    ["sky-dweller", "Rolex"], ["sky dweller", "Rolex"], ["sea-dweller", "Rolex"], ["sea dweller", "Rolex"], ["milgauss", "Rolex"],
+    ["air-king", "Rolex"], ["oyster perpetual", "Rolex"], ["seamaster", "Omega"], ["speedmaster", "Omega"], ["aqua terra", "Omega"],
+    ["constellation", "Omega"], ["black bay", "Tudor"], ["pelagos", "Tudor"], ["navitimer", "Breitling"], ["superocean", "Breitling"],
+    ["super avenger", "Breitling"], ["avenger", "Breitling"], ["chronomat", "Breitling"], ["nautilus", "Patek Philippe"],
+    ["aquanaut", "Patek Philippe"], ["royal oak", "Audemars Piguet"], ["santos", "Cartier"], ["ballon bleu", "Cartier"],
+    ["carrera", "TAG Heuer"], ["monaco", "TAG Heuer"], ["aquaracer", "TAG Heuer"], ["luminor", "Panerai"], ["portugieser", "IWC"],
+    ["big bang", "Hublot"], ["overseas", "Vacheron Constantin"], ["reverso", "Jaeger-LeCoultre"],
+  ];
 
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -107,16 +123,23 @@ window.QuickAdd = (() => {
   /* ctx: { lookup(ref) -> {brand, model, caseInfo, how} | null, knownRefs: Set<normRef>, stock: [watch], today: "YYYY-MM-DD" } */
   function parse(line, ctx) {
     const raw = line;
+    const out = { raw, kind: "buy", f: {}, notes: [] };
+    const f = out.f;
+    line = line.replace(/https?:\/\/\S+|www\.\S+/i, (m) => { out.link = m.replace(/[.,)]+$/, ""); return " "; });
     line = fromSpeech(line);
     let t = " " + line + " ";
     const blank = (m) => " ".repeat(m.length);
-    const out = { raw, kind: "buy", f: {}, notes: [] };
-    const f = out.f;
     const todayD = ctx.today ? new Date(ctx.today + "T12:00:00") : new Date();
     const thisYear = todayD.getFullYear();
 
     const hasSell = SELL.test(t); SELL.lastIndex = 0;
     out.kind = hasSell ? "sale" : "buy";
+    // "Watch …", "Watchlist: …", "Remember …", "Follow up …", "Interested in …" -> the watchlist (watches to buy later)
+    if (!hasSell && WISH.test(line)) { out.kind = "wish"; t = t.replace(WISH, blank); }
+    const wish = out.kind === "wish";
+
+    /* Phone number (before prices, so it isn't read as one). */
+    t = t.replace(/(?:\+?1[\s.-]?)?\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]\d{4}\b/, (m) => { out.phone = m.trim(); return blank(m); });
 
     /* Keyword positions decide where each price goes: the nearest one before it wins. */
     const marks = [];
@@ -150,6 +173,19 @@ window.QuickAdd = (() => {
     });
 
     /* Dates. */
+    const shift = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+    t = t.replace(/\btomorrow\b/i, (m) => { out.date = iso(shift(todayD, 1)); return blank(m); });
+    t = t.replace(/\bnext\s+week\b/i, (m) => { out.date = iso(shift(todayD, 7)); return blank(m); });
+    t = t.replace(/\bin\s+(\d+|a|an)\s+(day|week|month)s?\b/i, (m, n, unit) => {
+      const k = /^\d/.test(n) ? +n : 1;
+      out.date = iso(shift(todayD, k * (unit.toLowerCase() === "week" ? 7 : unit.toLowerCase() === "month" ? 30 : 1)));
+      return blank(m);
+    });
+    t = t.replace(/\b(?:on\s+|this\s+|next\s+)?(mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\b/i, (m, d) => {
+      const dow = DAYS.indexOf(d.toLowerCase().slice(0, 3)), now = todayD.getDay();
+      out.date = iso(wish ? shift(todayD, ((dow - now + 7) % 7) || 7) : shift(todayD, -((now - dow + 7) % 7)));
+      return blank(m);
+    });
     t = t.replace(/\byesterday\b/i, (m) => { const d = new Date(todayD); d.setDate(d.getDate() - 1); out.date = iso(d); return blank(m); });
     t = t.replace(/\btoday\b/i, (m) => { out.date = iso(todayD); return blank(m); });
     t = t.replace(/\b(?:on\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?![\d\/])/, (m, mo, da, yr) => {
@@ -157,7 +193,8 @@ window.QuickAdd = (() => {
       let y = yr ? +yr : thisYear;
       if (y < 100) y += 2000;
       const d = new Date(y, +mo - 1, +da);
-      if (!yr && d > todayD) d.setFullYear(y - 1);
+      if (!yr && !wish && d > todayD) d.setFullYear(y - 1);
+      if (!yr && wish && d < shift(todayD, -1)) d.setFullYear(y + 1);
       out.date = iso(d);
       return blank(m);
     });
@@ -165,7 +202,8 @@ window.QuickAdd = (() => {
       const mi = MONTHS.indexOf(mo.toLowerCase().slice(0, 3));
       const y = yr ? +yr : thisYear;
       const d = new Date(y, mi, +da);
-      if (!yr && d > todayD) d.setFullYear(y - 1);
+      if (!yr && !wish && d > todayD) d.setFullYear(y - 1);
+      if (!yr && wish && d < shift(todayD, -1)) d.setFullYear(y + 1);
       out.date = iso(d);
       return blank(m);
     });
@@ -214,7 +252,7 @@ window.QuickAdd = (() => {
       if (name) t = t.slice(0, m.index) + blank(m[0].slice(0, m[0].indexOf(m[1]) + name.length)) + t.slice(m.index + m[0].indexOf(m[1]) + name.length);
       return name ? cap(name) : "";
     };
-    const from = nameAfter("from");
+    const from = nameAfter("from") || (out.kind === "wish" ? nameAfter("with") : "");
     const to = nameAfter("to");
     if (from) f.buyFrom = from;
     if (to && out.kind === "sale") f.soldTo = to;
@@ -269,6 +307,15 @@ window.QuickAdd = (() => {
     /* Put each price in its place. */
     // Prices said with "$", "for", "paid"… go first; a bare number only fills what's still empty.
     prices.sort((a, b) => (b.strong - a.strong) || (a.at - b.at));
+    if (wish) {
+      for (const p of prices.sort((a, b) => a.at - b.at)) {
+        const before = t.slice(Math.max(0, p.at - 32), p.at);
+        const key = /\b(target|offer(?:ed)?|max|my\s+price|get\s+it\s+(?:for|at)|pay|budget|counter(?:ed)?)\b[^$\d]*$/i.test(before) ? "target" : "ask";
+        if (f[key] === undefined) f[key] = p.v;
+        else if (key === "ask" && f.target === undefined) f.target = p.v;
+      }
+      prices.length = 0;
+    }
     for (const p of prices) {
       const slot = slotAt(p.at);
       const key = slot === "sell" ? "sellPrice" : slot === "fee" ? (out.kind === "sale" ? "sellFees" : "extraCosts") : slot === "extra" ? "extraCosts" : "buyPrice";
@@ -282,11 +329,12 @@ window.QuickAdd = (() => {
 
     /* Brand & model from words, when there's no reference to go on. */
     const lower = " " + fold(line).replace(/[^a-z0-9&.' -]/g, " ") + " ";
-    for (const [k, v] of BRANDS) {
-      const i = lower.indexOf(" " + k + " ");
-      if (i < 0) continue;
+    let hit = null;
+    for (const [k, v] of BRANDS) { const i = lower.indexOf(" " + k + " "); if (i >= 0) { hit = { i, k, v, skip: true }; break; } }
+    if (!hit) for (const [k, v] of MODELS) { const i = lower.indexOf(" " + k + " "); if (i >= 0) { hit = { i, k, v, skip: false }; break; } }
+    for (const { i, k, v, skip } of hit ? [hit] : []) {
       out.brand = v;
-      const rest = lower.slice(i + k.length + 2).split(/\s+/);
+      const rest = lower.slice(skip ? i + k.length + 2 : i + 1).split(/\s+/);
       const words = [];
       for (const w of rest) {
         // A 2-digit number belongs to the model ("Datejust 41", "Black Bay 58"); a year or price ends it.

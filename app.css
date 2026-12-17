@@ -735,3 +735,14 @@ dialog.docview::backdrop { background: #000; }
 .qa-help ul { padding-left: 18px; margin: 8px 0 0; }
 .qa-help li { margin: 4px 0; }
 .warnbox.needs .linkbtn { display: inline; padding: 0; margin: 0; }
+
+/* Watchlist */
+.badge.wish { background: var(--surface-2); color: var(--text); border: 1px dashed var(--muted); }
+.qa-kind.wish { background: var(--surface-2); color: var(--text); border: 1px dashed var(--muted); }
+.wish-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin: 4px 0 12px; }
+.wish-bar p { margin: 0; font-size: 13px; flex: 1 1 220px; }
+.wish-photos { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
+.wish-photos img { width: 120px; height: 120px; object-fit: cover; border-radius: 12px; flex: none; }
+.wish-photos .hero-thumb.add { width: 120px; height: 120px; flex: none; }
+.card.followups { margin-bottom: 14px; }
+.card.followups h3 { margin: 0 0 8px; }
