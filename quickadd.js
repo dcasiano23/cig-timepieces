@@ -68,7 +68,7 @@ window.QuickAdd = (() => {
     "selling", "budget", "max", "maybe", "about", "around", "call", "text", "tomorrow", "link", "but", "if", "so", "says", "said"]);
   /* Model names said without the brand: "the Datejust 41", "a Seamaster". */
   const MODELS = [
-    ["submariner", "Rolex"], ["datejust", "Rolex"], ["daytona", "Rolex"], ["gmt-master", "Rolex"], ["gmt master", "Rolex"],
+    ["submariner", "Rolex"], ["sub date", "Rolex"], ["sub", "Rolex"], ["datejust", "Rolex"], ["daytona", "Rolex"], ["gmt-master", "Rolex"], ["gmt master", "Rolex"],
     ["explorer", "Rolex"], ["day-date", "Rolex"], ["day date", "Rolex"], ["yacht-master", "Rolex"], ["yacht master", "Rolex"],
     ["sky-dweller", "Rolex"], ["sky dweller", "Rolex"], ["sea-dweller", "Rolex"], ["sea dweller", "Rolex"], ["milgauss", "Rolex"],
     ["air-king", "Rolex"], ["oyster perpetual", "Rolex"], ["seamaster", "Omega"], ["speedmaster", "Omega"], ["aqua terra", "Omega"],
@@ -133,10 +133,15 @@ window.QuickAdd = (() => {
     const thisYear = todayD.getFullYear();
 
     const hasSell = SELL.test(t); SELL.lastIndex = 0;
-    out.kind = hasSell ? "sale" : "buy";
+    // Only a line that says it was bought is a purchase. No "bought"/"sold": the watchlist if it sounds like
+    // someone else's watch ("asking", "follow up"…), otherwise the app asks which one it is.
+    const said = (re) => { re.lastIndex = 0; const r = re.test(t); re.lastIndex = 0; return r; };
+    const wishCue = /\b(asking|asks|wants|listed|for\s+sale|selling|has\s+(?:one|it|a)|follow[\s-]?up|interested|offer(?:ed)?|target|let\s+me\s+know|watchlist)\b/i.test(t);
+    const bought = said(/\b(bought|purchased?|picked up|grabbed|acquired|copped|paid)\b/gi) || (!wishCue && said(/\b(got|buy|buying)\b/gi));
+    out.kind = hasSell ? "sale" : bought ? "buy" : wishCue ? "wish" : "unsure";
     // "Watch …", "Watchlist: …", "Remember …", "Follow up …", "Interested in …" -> the watchlist (watches to buy later)
     if (!hasSell && WISH.test(line)) { out.kind = "wish"; t = t.replace(WISH, blank); }
-    const wish = out.kind === "wish";
+    const wish = out.kind === "wish" || out.kind === "unsure";
 
     /* Phone number (before prices, so it isn't read as one). */
     t = t.replace(/(?:\+?1[\s.-]?)?\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]\d{4}\b/, (m) => { out.phone = m.trim(); return blank(m); });

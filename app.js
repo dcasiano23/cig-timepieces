@@ -5,8 +5,8 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "3.0";
-  const WHATS_NEW = "New: Watchlist — save watches to buy later (Inventory → Watchlist, or ⚡ Quick: \"Watch … asking …, follow up Friday\").";
+  const APP_VERSION = "3.1";
+  const WHATS_NEW = "Watchlist now has its own tab, separate from your inventory. Quick add only adds to stock when you say bought.";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -485,14 +485,14 @@
   function route() {
     closeSheet();
     const tab = (location.hash || "#dashboard").slice(1);
-    ui.tab = ["dashboard", "inventory", "market", "settings"].includes(tab) ? tab : "dashboard";
+    ui.tab = ["dashboard", "inventory", "watchlist", "market", "settings"].includes(tab) ? tab : "dashboard";
     $$("#tabs a").forEach((a) => (a.dataset.tab === ui.tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
     render();
   }
   window.addEventListener("hashchange", route);
 
   function render() {
-    ({ dashboard: renderDashboard, inventory: renderInventory, market: renderMarket, settings: renderSettings })[ui.tab]();
+    ({ dashboard: renderDashboard, inventory: renderInventory, watchlist: renderWatchlist, market: renderMarket, settings: renderSettings })[ui.tab]();
   }
 
   function renderBrand() {
@@ -731,7 +731,7 @@
       </div>
       <div class="toolbar">
         <div class="chips grow" role="group" aria-label="Filter">
-          ${[["all", "All"], ["stock", "In stock"], ["sold", "Sold (past)"], ["watchlist", `Watchlist${db.wishlist.length ? ` (${db.wishlist.length})` : ""}`], ["check", "Needs check"], ["unshipped", "Sold, no pre-ship check"]].map(([k, t]) => `<button class="chip ${k === "watchlist" ? "chip-wish" : ""}" data-f="${k}" aria-pressed="${ui.filter === k}">${t}</button>`).join("")}
+          ${[["all", "All"], ["stock", "In stock"], ["sold", "Sold (past)"], ["check", "Needs check"], ["unshipped", "Sold, no pre-ship check"]].map(([k, t]) => `<button class="chip" data-f="${k}" aria-pressed="${ui.filter === k}">${t}</button>`).join("")}
         </div>
         <select id="sort" aria-label="Sort">
           ${[["recent", "Most recent"], ["brand", "Brand A–Z"], ["profit", "Highest profit"], ["cost", "Highest cost"], ["age", "Longest in stock"]].map(([k, t]) => `<option value="${k}" ${ui.sort === k ? "selected" : ""}>${t}</option>`).join("")}
@@ -753,9 +753,8 @@
   }
 
   function drawList() {
+    if (ui.filter === "watchlist") ui.filter = "all";
     const f = ui.filter;
-    $("#sort").hidden = f === "watchlist";
-    if (f === "watchlist") return drawWishlist();
     let list = db.watches.filter((w) =>
       f === "all" ? true : f === "sold" ? isSold(w) : f === "check" ? lookOf(w).warnings.length > 0 : f === "unshipped" ? isSold(w) && !lastLocked(w) : !isSold(w));
     if (ui.q.trim()) list = list.filter((w) => matches(haystack(w), ui.q));
@@ -890,6 +889,7 @@
         ${isSold(w) ? "" : `<button class="btn primary" id="w-sell">Mark sold</button>`}
         <button class="btn" id="w-edit">Edit</button>
         <button class="btn" id="w-again">Bought another</button>
+        ${isSold(w) ? "" : `<button class="btn" id="w-towish">Move to watchlist</button>`}
         <button class="btn" id="w-comps">Market comps</button>
       </div>
       ${isSold(w) ? "" : `<div class="share-actions">
@@ -999,6 +999,16 @@
       $("#w-verified", root)?.addEventListener("click", () => openVerified(w));
       $("#w-sell", root)?.addEventListener("click", () => editWatch(w, { sell: true }));
       $("#w-edit", root).addEventListener("click", () => editWatch(w));
+      $("#w-towish", root)?.addEventListener("click", () => {
+        // Saved as bought by mistake? It becomes a watchlist watch (same id keeps its photos) and leaves your stock and numbers.
+        const i = db.watches.indexOf(w);
+        const x = { id: w.id, created: new Date().toISOString(), title: "", brand: w.brand || "", model: w.model || "", ref: w.ref || "",
+          contact: w.buyFrom || "", phone: w.sellerPhone || "", link: "", ask: w.buyPrice ?? "", target: "", followUp: "", notes: w.notes || "", photoOrder: w.photoOrder };
+        db.watches.splice(i, 1);
+        db.wishlist.push(x);
+        save(); closeSheet(); render();
+        toast("Moved to your watchlist — no longer in stock", { ms: 7000, action: { label: "Undo", fn: () => { db.wishlist.splice(db.wishlist.indexOf(x), 1); db.watches.splice(i, 0, w); save(); render(); } } });
+      });
       $("#w-again", root).addEventListener("click", () => editWatch({ brand: w.brand, model: w.model, ref: w.ref, look: { ...(w.look || {}) } }));
       $("#w-comps", root).addEventListener("click", () => goMarket(w.ref || label(w)));
       $("#w-post", root)?.addEventListener("click", () => openPostKit(w));
@@ -1696,7 +1706,7 @@
     const due = wishDue(x);
     return `<button class="wcard" type="button" data-wish="${x.id}">
       <div class="wcard-pic">${ph ? `<img class="pic photo" src="${ph.thumb}" alt="" loading="lazy">` : placeholderHTML(x)}
-        <div class="wcard-tags"><span class="badge wish">Watchlist</span>${x.followUp ? `<span class="badge ${due ? "warn" : "stock"}">${esc(followText(x))}</span>` : ""}</div></div>
+        <div class="wcard-tags"><span class="badge wish">Want to buy</span>${x.followUp ? `<span class="badge ${due ? "warn" : "stock"}">${esc(followText(x))}</span>` : ""}</div></div>
       <div class="wcard-body">
         <div class="brand-line">${esc(x.brand || "")}</div>
         <div class="title">${esc(x.title || x.model || wishTitle(x))}</div>
@@ -1708,27 +1718,42 @@
       </div>
     </button>`;
   }
+  /* Its own tab: watches you don't own yet. Never part of Inventory or the numbers. */
+  function renderWatchlist() {
+    view.innerHTML = `
+      <div class="section-head">
+        <div><div class="eyebrow">Want to buy · not in your inventory</div><h1 id="wish-count"></h1></div>
+        <button class="btn primary" type="button" id="wish-add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add</span></button>
+      </div>
+      <div class="note wish-note">Watches you'd like to buy later — someone else still has them. Nothing here is in your stock or your numbers. When you buy one, open it and tap <strong>I bought it</strong>.</div>
+      ${db.wishlist.length > 3 ? `<div class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="search" id="wq" placeholder="Search watch, person, notes…" value="${esc(ui.wq || "")}" autocomplete="off" aria-label="Search watchlist">
+      </div>` : ""}
+      <div class="grid-cards" id="wish-list"></div>`;
+    $("#wish-add").addEventListener("click", () => editWish());
+    $("#wq")?.addEventListener("input", (e) => { ui.wq = e.target.value; drawWishlist(); });
+    drawWishlist();
+  }
   function drawWishlist() {
     let list = db.wishlist.slice();
-    if (ui.q.trim()) list = list.filter((x) => matches(fold([wishTitle(x), x.brand, x.model, x.ref, x.contact, x.phone, x.notes].join(" ")) + " " + normRef(x.ref), ui.q));
+    const wq = ui.wq || "";
+    if (wq.trim()) list = list.filter((x) => matches(fold([wishTitle(x), x.brand, x.model, x.ref, x.contact, x.phone, x.notes].join(" ")) + " " + normRef(x.ref), wq));
     // Follow-ups first (soonest date), then newest.
-    list.sort((p, q) => (p.followUp || "9999") .localeCompare(q.followUp || "9999") || (q.created || "").localeCompare(p.created || ""));
-    $("#inv-count").textContent = `Watchlist · ${db.wishlist.length} watch${db.wishlist.length === 1 ? "" : "es"}`;
-    $("#refbox").innerHTML = `<div class="wish-bar"><p class="muted">Watches you'd like to buy later. Nothing here counts toward your inventory or numbers.</p>
-      <button class="btn primary" type="button" id="wish-add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add to watchlist</button></div>`;
-    $("#wish-add").addEventListener("click", () => editWish());
-    $("#inv-list").innerHTML = list.length ? list.map(wishCardHTML).join("")
-      : `<div class="empty">${db.wishlist.length ? "No watches match." : "Nothing on your watchlist yet. Tap <strong>Add to watchlist</strong>, or use <strong>⚡ Quick</strong>: “Watch Seamaster from Mike asking 3k, follow up Friday”."}</div>`;
-    $$("[data-wish]", $("#inv-list")).forEach((b) => b.addEventListener("click", () => showWish(b.dataset.wish)));
+    list.sort((p, q) => (p.followUp || "9999").localeCompare(q.followUp || "9999") || (q.created || "").localeCompare(p.created || ""));
+    $("#wish-count").textContent = db.wishlist.length ? `Watchlist · ${db.wishlist.length}` : "Watchlist";
+    $("#wish-list").innerHTML = list.length ? list.map(wishCardHTML).join("")
+      : `<div class="empty">${db.wishlist.length ? "No watches match." : "Nothing here yet. Tap <strong>Add</strong>, or use <strong>⚡ Quick</strong> and start with “Watch”: “Watch Seamaster from Mike asking 3k, follow up Friday”."}</div>`;
+    $$("[data-wish]", $("#wish-list")).forEach((b) => b.addEventListener("click", () => showWish(b.dataset.wish)));
   }
   function followUpsHTML() {
     const due = db.wishlist.filter(wishDue).sort((p, q) => p.followUp.localeCompare(q.followUp));
     if (!due.length) return "";
-    return `<div class="card followups"><h3>Follow up</h3><div class="list">${due.slice(0, 6).map((x) => `<button class="item" type="button" data-wish="${x.id}">
+    return `<div class="card followups"><h3>Watchlist follow-ups</h3><div class="list">${due.slice(0, 6).map((x) => `<button class="item" type="button" data-wish="${x.id}">
         <div class="thumb">${orderedPhotos(x)[0] ? `<img class="pic photo" src="${orderedPhotos(x)[0].thumb}" alt="">` : placeholderHTML(x, "sm")}</div>
         <div class="item-main"><div class="title">${esc(wishTitle(x))}</div><div class="meta">${esc([x.contact, x.ask !== "" && x.ask != null ? `asking ${money0(x.ask)}` : ""].filter(Boolean).join(" · "))}</div></div>
         <div class="right"><div class="meta ${x.followUp < today() ? "neg" : ""}">${esc(followText(x))}</div></div></button>`).join("")}</div>
-      ${due.length > 6 ? `<p class="muted" style="margin:8px 0 0">+${due.length - 6} more in Inventory → Watchlist</p>` : ""}</div>`;
+      ${due.length > 6 ? `<p class="muted" style="margin:8px 0 0">+${due.length - 6} more in the Watchlist tab</p>` : ""}</div>`;
   }
 
   function showWish(id) {
@@ -1745,7 +1770,7 @@
         <label class="hero-thumb add" aria-label="Add photos">${cameraIcon}<input type="file" accept="image/*" multiple hidden id="wish-photo"></label>
       </div>
       <div class="detail-head">
-        <div class="brand-line">${esc(x.brand || "")} <span class="badge wish">Watchlist</span></div>
+        <div class="brand-line">${esc(x.brand || "")} <span class="badge wish">Watchlist · not yours yet</span></div>
         <div class="detail-title">${esc(wishTitle(x))}</div>
         ${x.ref ? `<div class="muted">${esc(x.ref)}</div>` : ""}
       </div>
@@ -1857,8 +1882,7 @@
         else Object.assign(db.wishlist.find((y) => y.id === x.id), rec, { updated: new Date().toISOString() });
         save();
         if (files.length) { try { await addFiles(id, files, undefined, "photo"); } catch {} }
-        ui.filter = "watchlist";
-        if (ui.tab !== "inventory") location.hash = "#inventory"; else render();
+        if (ui.tab !== "watchlist") location.hash = "#watchlist"; else render();
         toast(isNew ? "Saved to watchlist" : "Saved");
         showWish(id);
       });
@@ -2146,6 +2170,7 @@
     let draft = "";
     try { draft = localStorage.getItem(QA_DRAFT) || ""; } catch {}
     const choices = {}; // sale line text -> chosen watch id, or "new"
+    const kinds = {}; // line text -> "buy" | "wish" when you tap the switch
     let entries = [];
     const stockNow = () => db.watches.filter((w) => !isSold(w));
     const ctx = () => ({
@@ -2172,7 +2197,7 @@
           <li><strong>serial</strong> 7X4Q1A2B · <strong>from</strong> Mike · <strong>to</strong> Carlos · year 2023</li>
           <li>Full set / papers only / box only / watch only · unworn · wire, Zelle, cash, card, PayPal · eBay, Chrono24, Instagram</li>
           <li>Dates: yesterday · 12/3 · Dec 3 (otherwise today)</li>
-          <li><strong>Watch</strong> starts a watchlist line (to buy later): "Watch Seamaster blue from Mike asking 3k, follow up Friday".</li>
+          <li><strong>Watch</strong> starts a watchlist line (to buy later): "Watch Seamaster blue from Mike asking 3k, follow up Friday". A line that doesn't say <strong>bought</strong> is never added to your stock — you pick.</li>
           <li>Sold one that isn't in the app? Add what you paid: "Sold Omega Speedmaster for 6200, paid 5100, to Leo".</li>
         </ul>
       </details>
@@ -2184,18 +2209,27 @@
         try { localStorage.setItem(QA_DRAFT, ta.value); } catch {}
         const c = ctx();
         entries = QA.split(ta.value).map((line) => QA.parse(line, c));
+        entries.forEach((e) => { if (e.kind !== "sale" && kinds[e.raw]) e.kind = kinds[e.raw]; });
         let ready = 0;
         box.innerHTML = entries.map((e, i) => {
           const f = e.f;
           const chips = [];
           const add = (k, v) => v && chips.push(`<span class="qa-chip"><span>${k}</span>${esc(v)}</span>`);
           let head = "", warn = "", picker = "";
-          if (e.kind === "wish") {
+          const toggle = e.kind === "sale" ? "" : `<div class="qa-type" role="group" aria-label="Bought or watchlist">
+              <button type="button" data-kind="buy" data-i="${i}" aria-pressed="${e.kind === "buy"}">I bought it</button>
+              <button type="button" data-kind="wish" data-i="${i}" aria-pressed="${e.kind === "wish"}">Watchlist</button></div>`;
+          if (e.kind === "unsure") {
+            head = `${esc(label(f).replace("Untitled watch", "") || wishGuessTitle(e) || "Watch")}${f.ref ? ` <span class="muted">${esc(f.ref)}</span>` : ""}`;
+            warn = "Did you buy this, or is it one to buy later? Tap one.";
+          } else if (e.kind === "wish") {
+            if (f.ask === undefined && f.buyPrice !== undefined) f.ask = f.buyPrice;
             head = `<span class="qa-kind wish">Watchlist</span> ${esc(label(f).replace("Untitled watch", "") || wishGuessTitle(e) || "Watch to follow up")}${f.ref ? ` <span class="muted">${esc(f.ref)}</span>` : ""}`;
             add("Asking", moneyTxt(f.ask)); add("Target", moneyTxt(f.target)); add("Who", f.buyFrom); add("Phone", e.phone);
             add("Follow up", e.date && fmtDate(e.date)); add("Link", e.link && "✓");
             ready++;
           } else if (e.kind === "buy") {
+            if (f.buyPrice === undefined && (f.target !== undefined || f.ask !== undefined)) f.buyPrice = f.target ?? f.ask;
             head = `<span class="qa-kind buy">Bought</span> ${esc(label(f))}${f.ref ? ` <span class="muted">${esc(f.ref)}</span>` : ""}`;
             add("Paid", moneyTxt(f.buyPrice)); add("Extra", moneyTxt(f.extraCosts)); add("From", f.buyFrom); add("Serial", f.serial);
             add("Year", f.year); add("Set", f.set); add("Condition", f.condition); add("Paid by", f.buyPayment); add("Date", e.date && fmtDate(e.date));
@@ -2238,11 +2272,12 @@
           }
           const low = ["buyPrice", "sellPrice"].filter((k) => !blankVal(f[k]) && num(f[k]) < 100);
           if (low.length) warn = `${low.map((k) => money0(f[k])).join(" and ")} looks low for a watch — check the amount before saving.${warn ? " " + warn : ""}`;
-          return `<div class="qa-item">${head ? `<div class="qa-head">${head}</div>` : ""}${chips.length ? `<div class="qa-chips">${chips.join("")}</div>` : ""}${picker}${warn ? `<div class="qa-warn">${esc(warn)}</div>` : ""}</div>`;
+          return `<div class="qa-item">${toggle}${head ? `<div class="qa-head">${head}</div>` : ""}${chips.length ? `<div class="qa-chips">${chips.join("")}</div>` : ""}${picker}${warn ? `<div class="qa-warn">${esc(warn)}</div>` : ""}</div>`;
         }).join("");
         saveBtn.disabled = !entries.length || ready !== entries.length;
         saveBtn.textContent = entries.length > 1 ? `Save ${entries.length}` : "Save";
         $$("[data-pick]", box).forEach((s) => s.addEventListener("change", () => { choices[entries[+s.dataset.pick].raw] = s.value; draw(); }));
+        $$("[data-kind]", box).forEach((b) => b.addEventListener("click", () => { kinds[entries[+b.dataset.i].raw] = b.dataset.kind; draw(); }));
       }
       let timer;
       ta.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(draw, 150); });
@@ -2263,6 +2298,7 @@
           const base = { brand: str(f.brand), model: str(f.model), ref: str(f.ref).toUpperCase(), caseInfo: str(f.caseInfo), serial: str(f.serial), year: str(f.year),
             condition: str(f.condition), set: str(f.set), buyFrom: str(f.buyFrom), buyPayment: str(f.buyPayment), buyPrice: price(f.buyPrice), extraCosts: price(f.extraCosts) };
           if (e.kind === "wish") {
+            if (f.ask === undefined && f.buyPrice !== undefined) f.ask = f.buyPrice;
             db.wishlist.push({ id: uid(), created: now, title: (base.brand || base.model) ? "" : wishGuessTitle(e), brand: base.brand, model: base.model, ref: base.ref,
               contact: base.buyFrom, phone: str(e.phone), link: str(e.link), ask: price(f.ask), target: price(f.target), followUp: e.date || "", notes: e.raw });
             wished++;
