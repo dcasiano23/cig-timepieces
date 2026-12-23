@@ -759,10 +759,13 @@ dialog.docview::backdrop { background: #000; }
 .qa-type button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
 
 /* Watch fund */
-.card.owed { border-color: color-mix(in srgb, #c48a1a 55%, var(--line)); background: color-mix(in srgb, #f3c45a 12%, var(--surface)); margin: 12px 0; }
-.card.owed.late { border-color: color-mix(in srgb, var(--neg, #b3261e) 55%, var(--line)); background: color-mix(in srgb, #e0675e 10%, var(--surface)); }
+.card.owed { border: 2px solid var(--bad); background: color-mix(in srgb, var(--bad) 9%, var(--surface)); margin: 12px 0; }
+.card.owed .label, .card.owed .owed-amt, .card.owed .owed-item { color: var(--bad); }
+.card.owed .owed-amt { font-size: 30px; }
+.card.owed [data-payback] { background: var(--bad); border-color: var(--bad); color: #fff; }
+.owed-of { opacity: 0.7; font-weight: 500; }
 .owed-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.owed .label, .fund-goal .label { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em; }
+.card.owed .label, .fund-goal .label { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em; }
 .owed-amt { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .owed-list { display: grid; gap: 4px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; }
 .owed-item { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
@@ -782,3 +785,9 @@ dialog.docview::backdrop { background: #000; }
 .fund-list .right { font-weight: 700; white-space: nowrap; }
 .fund-list .item { grid-template-columns: 1fr auto; padding: 10px 14px; }
 .fund-list .item .title { font-size: 14px; font-weight: 600; font-family: var(--sans); }
+.fund-list .item.owe { border: 2px solid var(--bad); background: color-mix(in srgb, var(--bad) 8%, var(--surface)); }
+.fund-list .item.owe .title, .fund-list .item.owe .fund-status { color: var(--bad); }
+.fund-list .item.repaid { border-color: color-mix(in srgb, var(--good) 50%, var(--line)); background: color-mix(in srgb, var(--good) 8%, var(--surface)); }
+.fund-list .item.repaid .fund-status, .fund-list .item.repaid .right { color: var(--good); }
+.fund-actions .btn[data-fe="back"] { background: var(--bad); border-color: var(--bad); color: #fff; }
+.card.owed .label { font-weight: 800; color: var(--bad); }

@@ -5,8 +5,8 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "3.3";
-  const WHATS_NEW = "New Funds tab: track your watch money, log anything you take out, and see what you owe the fund.";
+  const APP_VERSION = "3.4";
+  const WHATS_NEW = "Funds: no pay-back dates. Anything you owe the fund shows in red until it's paid back, then turns green.";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -1908,8 +1908,8 @@
     }
     for (const e of F.entries || []) {
       const sign = e.kind === "out" ? -1 : 1;
-      const lbl = { out: e.payBack ? "Took out — to pay back" : "Paid myself", in: "Put money in", back: "Paid back", adj: "Cash corrected" }[e.kind];
-      ev.push({ date: e.date, amount: sign * num(e.amount), label: lbl + (e.note ? ` · ${e.note}` : ""), entry: e.id, kind: e.kind });
+      const lbl = { out: e.payBack ? "Took out — must pay back" : "Paid myself", in: "Put money in", back: "Paid back", adj: "Cash corrected" }[e.kind];
+      ev.push({ date: e.date, amount: sign * num(e.amount), label: lbl + (e.note ? ` · ${e.note}` : ""), entry: e.id, kind: e.kind, payBack: e.kind === "out" && e.payBack });
     }
     return ev.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
   }
@@ -1925,23 +1925,22 @@
   function fundOwed() {
     const E = db.funds?.entries || [];
     let back = E.filter((e) => e.kind === "back").reduce((s, e) => s + num(e.amount), 0);
-    const open = [];
-    for (const e of E.filter((x) => x.kind === "out" && x.payBack).sort((a, b) => a.date.localeCompare(b.date))) {
+    const open = [], left = {};
+    for (const e of E.filter((x) => x.kind === "out" && x.payBack).sort((a, b) => a.date.localeCompare(b.date) || (a.created || "").localeCompare(b.created || ""))) {
       const pay = Math.min(back, num(e.amount)); back -= pay;
-      const left = num(e.amount) - pay;
-      if (left > 0.005) open.push({ ...e, left });
+      left[e.id] = num(e.amount) - pay;
+      if (left[e.id] > 0.005) open.push({ ...e, left: left[e.id] });
     }
-    return { total: open.reduce((s, e) => s + e.left, 0), open };
+    return { total: open.reduce((s, e) => s + e.left, 0), open, left };
   }
   function owedCardHTML(compact) {
     if (!fundsOn()) return "";
     const o = fundOwed();
     if (!o.total) return "";
-    const late = o.open.some((e) => e.due && e.due < today());
-    return `<div class="card owed ${late ? "late" : ""}">
-      <div class="owed-row"><div><div class="label">You owe the watch fund</div><div class="owed-amt">${money0(o.total)}</div></div>
+    return `<div class="card owed">
+      <div class="owed-row"><div><div class="label">You owe the watch fund · pay it back</div><div class="owed-amt">${money0(o.total)}</div></div>
       <button class="btn primary small" type="button" data-payback>Pay back</button></div>
-      ${compact ? "" : `<div class="owed-list">${o.open.map((e) => `<div class="owed-item"><span>${esc(e.note || "Took out")} <span class="muted">· ${esc(fmtDate(e.date))}</span></span><span class="num">${money0(e.left)}${e.due ? ` <span class="${e.due < today() ? "neg" : "muted"}">· ${e.due < today() ? "was due" : "by"} ${esc(fmtDate(e.due))}</span>` : ""}</span></div>`).join("")}</div>`}
+      ${compact ? "" : `<div class="owed-list">${o.open.map((e) => `<div class="owed-item"><span>${esc(e.note || "Took out")} <span class="muted">· ${esc(fmtDate(e.date))}</span></span><span class="num">${money0(e.left)}${e.left < num(e.amount) ? ` <span class="owed-of">of ${money0(e.amount)}</span>` : ""}</span></div>`).join("")}</div>`}
     </div>`;
   }
   function bindOwed(root) { $$("[data-payback]", root).forEach((b) => b.addEventListener("click", () => fundEntry("back"))); }
@@ -1980,7 +1979,11 @@
     if (goal && total < goal && n > 0 && n <= 60) {
       proj = `At your recent pace (about ${money0(pace)} profit a month) you'd reach it around <strong>${esc(monthName(shiftMonth(today().slice(0, 7), n)))}</strong>${o.total ? `, sooner once the ${money0(o.total)} is back in` : ""}.`;
     }
-    const ev = fundEvents(), shown = ui.fundAll ? ev : ev.slice(0, 15);
+    const ev = fundEvents().map((e) => {
+      if (!e.payBack) return e;
+      const left = o.left[e.entry] || 0;
+      return left > 0.005 ? { ...e, cls: "owe", status: `Still owe ${money0(left)}` } : { ...e, label: e.label.replace("Took out — must pay back", "Took out"), cls: "repaid", status: "Paid back ✓" };
+    }), shown = ui.fundAll ? ev : ev.slice(0, 15);
     view.innerHTML = `
       <div class="section-head">
         <div><div class="eyebrow">Watch fund</div><h1>${money0(total)}</h1></div>
@@ -2008,8 +2011,8 @@
         ${pts.length > 1 ? `<div class="chart">${fundChart(pts)}</div>` : `<p class="muted">Your month-by-month growth shows here starting next month.</p>`}
       </div>
       <div class="section"><h3>Activity</h3>
-        <div class="list fund-list">${shown.length ? shown.map((e) => `<button class="item" type="button" ${e.entry ? `data-fentry="${e.entry}"` : `data-id="${e.watch}"`}>
-            <div class="item-main"><div class="title">${esc(e.label)}</div><div class="meta">${esc(fmtDate(e.date))}</div></div>
+        <div class="list fund-list">${shown.length ? shown.map((e) => `<button class="item ${e.cls || ""}" type="button" ${e.entry ? `data-fentry="${e.entry}"` : `data-id="${e.watch}"`}>
+            <div class="item-main"><div class="title">${esc(e.label)}</div><div class="meta">${esc(fmtDate(e.date))}${e.status ? ` · <strong class="fund-status">${esc(e.status)}</strong>` : ""}</div></div>
             <div class="right num ${e.amount > 0 ? "pos" : e.amount < 0 ? "neg" : ""}">${e.amount > 0 ? "+" : e.amount < 0 ? "−" : ""}${money0(Math.abs(e.amount))}</div></button>`).join("")
           : `<div class="empty">Nothing yet. Buys and sales from today show up here on their own.</div>`}
           <div class="item static"><div class="item-main"><div class="title">Started with ${money0(num(F.start.cash))} cash</div><div class="meta">${esc(fmtDate(F.start.date))}</div></div></div>
@@ -2079,8 +2082,6 @@
             <button type="button" data-pb="0" aria-pressed="${e.payBack ? "false" : "true"}">Paying myself</button></div>` : ""}
         ${kind === "back" && owed ? `<p class="muted">You owe ${money0(owed)}.</p>` : ""}
         <label>${kind === "out" ? "What for" : "Note"}<input name="note" value="${esc(e.note)}" placeholder="${kind === "out" ? "e.g. emergency, car repair" : "optional"}"></label>
-        ${kind === "out" ? `<div id="due-wrap" ${e.payBack ? "" : "hidden"}><label>Pay back by <span class="muted">(optional)</span><input type="date" name="due" value="${esc(e.due || "")}"></label>
-          <div class="chips">${[[7, "1 week"], [14, "2 weeks"], [30, "1 month"]].map(([n, t]) => `<button type="button" class="chip" data-days="${n}">${t}</button>`).join("")}</div></div>` : ""}
         <label>Date<input type="date" name="date" value="${esc(e.date)}"></label>
         <div class="actions">
           ${isNew ? "" : `<button type="button" class="btn danger" id="fe-del">Delete</button>`}
@@ -2092,16 +2093,14 @@
       $$("[data-pb]", root).forEach((b) => b.addEventListener("click", () => {
         pb = b.dataset.pb === "1";
         $$("[data-pb]", root).forEach((x) => x.setAttribute("aria-pressed", String((x.dataset.pb === "1") === pb)));
-        $("#due-wrap", root).hidden = !pb;
       }));
-      $$("[data-days]", root).forEach((b) => b.addEventListener("click", () => { f.due.value = addDays(+b.dataset.days); }));
       if (isNew) setTimeout(() => f.amount.focus(), 60);
       f.addEventListener("submit", (ev) => {
         ev.preventDefault();
         const a = kind === "adj" ? num(f.amount.value) : Math.abs(amt(f.amount.value));
         if (!a) { toast("Enter an amount"); return; }
         const rec = { kind, amount: a, note: f.note.value.trim(), date: f.date.value || today() };
-        if (kind === "out") Object.assign(rec, { payBack: pb, due: pb ? f.due.value : "" });
+        if (kind === "out") Object.assign(rec, { payBack: pb });
         if (isNew) F.entries.push({ id: uid(), created: new Date().toISOString(), ...rec });
         else Object.assign(ex, rec);
         save(); closeSheet(); render();
