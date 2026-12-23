@@ -5,8 +5,8 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "3.2";
-  const WHATS_NEW = "Sold watches in your inventory now show your cost, what you sold it for, and your profit at a glance.";
+  const APP_VERSION = "3.3";
+  const WHATS_NEW = "New Funds tab: track your watch money, log anything you take out, and see what you owe the fund.";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -485,14 +485,14 @@
   function route() {
     closeSheet();
     const tab = (location.hash || "#dashboard").slice(1);
-    ui.tab = ["dashboard", "inventory", "watchlist", "market", "settings"].includes(tab) ? tab : "dashboard";
+    ui.tab = ["dashboard", "inventory", "watchlist", "funds", "market", "settings"].includes(tab) ? tab : "dashboard";
     $$("#tabs a").forEach((a) => (a.dataset.tab === ui.tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
     render();
   }
   window.addEventListener("hashchange", route);
 
   function render() {
-    ({ dashboard: renderDashboard, inventory: renderInventory, watchlist: renderWatchlist, market: renderMarket, settings: renderSettings })[ui.tab]();
+    ({ dashboard: renderDashboard, inventory: renderInventory, watchlist: renderWatchlist, funds: renderFunds, market: renderMarket, settings: renderSettings })[ui.tab]();
   }
 
   function renderBrand() {
@@ -537,6 +537,7 @@
         </div>
       </div>
 
+      ${owedCardHTML(true)}
       ${followUpsHTML()}
       <div class="stats">
         <div class="card stat hero">
@@ -592,6 +593,7 @@
     $$("[data-goto]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); ui.month = a.dataset.goto; render(); window.scrollTo({ top: 0 }); }));
     $("#copy-month").addEventListener("click", () => copyText(monthSummary(ui.month)));
     $$("[data-wish]", view).forEach((b) => b.addEventListener("click", () => showWish(b.dataset.wish)));
+    bindOwed(view);
     $("#csv-month").addEventListener("click", () => download(`sales-${ui.month}.csv`, toCSV(s.sold), "text/csv"));
     bindItems(view);
     const box = $("#chart");
@@ -1890,6 +1892,228 @@
     });
   }
 
+  /* ---------- Funds: the business's watch money ----------
+     Cash in the fund moves on its own: buying a watch takes money out, selling one puts it back.
+     Watches already in the app when the fund was set up are part of the starting point, not new buys/sales. */
+  const amt = (v) => { const s = String(v ?? "").trim(); const n = num(s); return /k\s*$/i.test(s) ? n * 1000 : n; };
+  const fundsOn = () => !!(db.funds && db.funds.start);
+  function fundEvents() {
+    const F = db.funds, st = F.start, had = new Set(st.had || []), hadSold = new Set(st.hadSold || []);
+    const ev = [];
+    for (const w of db.watches) {
+      if (!had.has(w.id) && !hadSold.has(w.id) && (!w.buyDate || w.buyDate >= st.date) && costBasis(w))
+        ev.push({ date: w.buyDate || (w.created || "").slice(0, 10) || st.date, amount: -costBasis(w), label: `Bought ${label(w)}`, watch: w.id });
+      if (isSold(w) && !hadSold.has(w.id) && (!w.sellDate || w.sellDate >= st.date) && netProceeds(w))
+        ev.push({ date: w.sellDate || st.date, amount: netProceeds(w), label: `Sold ${label(w)}`, watch: w.id });
+    }
+    for (const e of F.entries || []) {
+      const sign = e.kind === "out" ? -1 : 1;
+      const lbl = { out: e.payBack ? "Took out — to pay back" : "Paid myself", in: "Put money in", back: "Paid back", adj: "Cash corrected" }[e.kind];
+      ev.push({ date: e.date, amount: sign * num(e.amount), label: lbl + (e.note ? ` · ${e.note}` : ""), entry: e.id, kind: e.kind });
+    }
+    return ev.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  }
+  function fundCash(upTo) {
+    const ev = fundEvents().filter((e) => !upTo || e.date <= upTo);
+    return num(db.funds.start.cash) + ev.reduce((s, e) => s + e.amount, 0);
+  }
+  function stockAt(upTo) {
+    return db.watches.filter((w) => (!upTo || !w.buyDate || w.buyDate <= upTo) && !(isSold(w) && (!upTo || !w.sellDate || w.sellDate <= upTo)))
+      .reduce((s, w) => s + costBasis(w), 0);
+  }
+  /* What you still owe the fund: money taken out to pay back, minus paybacks (oldest paid first). */
+  function fundOwed() {
+    const E = db.funds?.entries || [];
+    let back = E.filter((e) => e.kind === "back").reduce((s, e) => s + num(e.amount), 0);
+    const open = [];
+    for (const e of E.filter((x) => x.kind === "out" && x.payBack).sort((a, b) => a.date.localeCompare(b.date))) {
+      const pay = Math.min(back, num(e.amount)); back -= pay;
+      const left = num(e.amount) - pay;
+      if (left > 0.005) open.push({ ...e, left });
+    }
+    return { total: open.reduce((s, e) => s + e.left, 0), open };
+  }
+  function owedCardHTML(compact) {
+    if (!fundsOn()) return "";
+    const o = fundOwed();
+    if (!o.total) return "";
+    const late = o.open.some((e) => e.due && e.due < today());
+    return `<div class="card owed ${late ? "late" : ""}">
+      <div class="owed-row"><div><div class="label">You owe the watch fund</div><div class="owed-amt">${money0(o.total)}</div></div>
+      <button class="btn primary small" type="button" data-payback>Pay back</button></div>
+      ${compact ? "" : `<div class="owed-list">${o.open.map((e) => `<div class="owed-item"><span>${esc(e.note || "Took out")} <span class="muted">· ${esc(fmtDate(e.date))}</span></span><span class="num">${money0(e.left)}${e.due ? ` <span class="${e.due < today() ? "neg" : "muted"}">· ${e.due < today() ? "was due" : "by"} ${esc(fmtDate(e.due))}</span>` : ""}</span></div>`).join("")}</div>`}
+    </div>`;
+  }
+  function bindOwed(root) { $$("[data-payback]", root).forEach((b) => b.addEventListener("click", () => fundEntry("back"))); }
+
+  function renderFunds() {
+    if (!fundsOn()) {
+      view.innerHTML = `
+        <div class="section-head"><div><div class="eyebrow">Watch fund</div><h1>Your business money</h1></div></div>
+        <div class="card funds-setup">
+          <p>Keep track of the money that belongs to the watch business — and anything you borrow from it, so you remember to put it back.</p>
+          <form id="fund-start" class="form">
+            <label>How much cash is in the watch fund right now?<input name="cash" inputmode="decimal" placeholder="$" required></label>
+            <p class="muted">Just the cash — don't count watches you own. The app adds those (${money0(stockAt())} in stock now). From today, buying a watch takes money out and selling one puts it back, automatically.</p>
+            <div class="actions"><button class="btn primary" type="submit">Start tracking</button></div>
+          </form>
+        </div>`;
+      $("#fund-start").addEventListener("submit", (e) => {
+        e.preventDefault();
+        db.funds = { start: { date: today(), at: new Date().toISOString(), cash: amt(e.target.cash.value),
+          had: db.watches.filter((w) => !isSold(w)).map((w) => w.id), hadSold: db.watches.filter(isSold).map((w) => w.id) }, entries: [], goal: "" };
+        save(); render(); toast("Watch fund started");
+      });
+      return;
+    }
+    const F = db.funds, cash = fundCash(), stock = db.watches.filter((w) => !isSold(w)), inStock = stockAt(), total = cash + inStock;
+    const o = fundOwed();
+    // Month-end totals since the fund started, plus today.
+    const months = []; for (let m = F.start.date.slice(0, 7); m <= today().slice(0, 7); m = shiftMonth(m, 1)) months.push(m);
+    const pts = months.map((m) => { const end = m === today().slice(0, 7) ? today() : `${m}-31`; return { m, v: fundCash(end) + stockAt(end) }; });
+    // Recent profit pace: the last 3 months, skipping months before you logged any watch.
+    const first = db.watches.map((w) => (w.buyDate || w.sellDate || "").slice(0, 7)).filter(Boolean).sort()[0] || today().slice(0, 7);
+    const pace = avg([0, 1, 2].map((i) => shiftMonth(today().slice(0, 7), -i)).filter((m) => m >= first).map((m) => monthStats(m).net));
+    const goal = num(F.goal);
+    let proj = "";
+    const n = goal && pace > 0 ? Math.ceil((goal - total) / pace) : 0;
+    if (goal && total < goal && n > 0 && n <= 60) {
+      proj = `At your recent pace (about ${money0(pace)} profit a month) you'd reach it around <strong>${esc(monthName(shiftMonth(today().slice(0, 7), n)))}</strong>${o.total ? `, sooner once the ${money0(o.total)} is back in` : ""}.`;
+    }
+    const ev = fundEvents(), shown = ui.fundAll ? ev : ev.slice(0, 15);
+    view.innerHTML = `
+      <div class="section-head">
+        <div><div class="eyebrow">Watch fund</div><h1>${money0(total)}</h1></div>
+      </div>
+      <div class="stats">
+        <div class="card stat hero"><div class="label">Total in the business</div><div class="value">${money0(total)}</div>
+          <div class="sub">cash + watches at what you paid</div></div>
+        <div class="card stat"><div class="label">Cash</div><div class="value ${cash < 0 ? "neg" : ""}">${money0(cash)}</div><div class="sub">ready to buy with</div></div>
+        <div class="card stat"><div class="label">In watches</div><div class="value">${money0(inStock)}</div><div class="sub">${stock.length} in stock</div></div>
+      </div>
+      ${cash < 0 ? `<p class="note">Cash is below $0 — a buy may be missing its sale, or the starting amount was off. Tap <strong>Correct cash</strong> below to fix it.</p>` : ""}
+      ${owedCardHTML(false)}
+      <div class="fund-actions">
+        <button class="btn" type="button" data-fe="out">Take money out</button>
+        <button class="btn" type="button" data-fe="in">Put money in</button>
+        ${o.total ? `<button class="btn primary" type="button" data-fe="back">Pay back</button>` : ""}
+      </div>
+      <div class="card fund-goal">
+        ${goal ? `<div class="owed-row"><div><div class="label">Goal</div><div class="goal-amt">${money0(total)} <span class="muted">of ${money0(goal)}</span></div></div><button class="btn small" type="button" id="goal-set">Change</button></div>
+          <div class="goal-bar"><span style="width:${Math.max(2, Math.min(100, (total / goal) * 100)).toFixed(1)}%"></span></div>
+          <p class="muted">${total >= goal ? "Goal reached — set the next one." : proj || `${money0(goal - total)} to go.`}</p>`
+        : `<div class="owed-row"><div><div class="label">Goal</div><div class="muted">Set a number to grow the fund to.</div></div><button class="btn small" type="button" id="goal-set">Set a goal</button></div>`}
+      </div>
+      <div class="card"><h3>Growth</h3>
+        ${pts.length > 1 ? `<div class="chart">${fundChart(pts)}</div>` : `<p class="muted">Your month-by-month growth shows here starting next month.</p>`}
+      </div>
+      <div class="section"><h3>Activity</h3>
+        <div class="list fund-list">${shown.length ? shown.map((e) => `<button class="item" type="button" ${e.entry ? `data-fentry="${e.entry}"` : `data-id="${e.watch}"`}>
+            <div class="item-main"><div class="title">${esc(e.label)}</div><div class="meta">${esc(fmtDate(e.date))}</div></div>
+            <div class="right num ${e.amount > 0 ? "pos" : e.amount < 0 ? "neg" : ""}">${e.amount > 0 ? "+" : e.amount < 0 ? "−" : ""}${money0(Math.abs(e.amount))}</div></button>`).join("")
+          : `<div class="empty">Nothing yet. Buys and sales from today show up here on their own.</div>`}
+          <div class="item static"><div class="item-main"><div class="title">Started with ${money0(num(F.start.cash))} cash</div><div class="meta">${esc(fmtDate(F.start.date))}</div></div></div>
+        </div>
+        ${ev.length > 15 && !ui.fundAll ? `<button class="btn small" type="button" id="fund-all" style="margin-top:8px">Show all ${ev.length}</button>` : ""}
+      </div>
+      <div class="toolbar"><button class="btn small" type="button" id="fund-fix">Correct cash</button></div>`;
+    $$("[data-fe]").forEach((b) => b.addEventListener("click", () => fundEntry(b.dataset.fe)));
+    bindOwed(view);
+    $$("[data-fentry]").forEach((b) => b.addEventListener("click", () => fundEntry(null, F.entries.find((e) => e.id === b.dataset.fentry))));
+    $$(".fund-list [data-id]").forEach((b) => b.addEventListener("click", () => showWatch(b.dataset.id)));
+    $("#fund-all")?.addEventListener("click", () => { ui.fundAll = true; render(); });
+    $("#goal-set").addEventListener("click", () => openSheet("Fund goal", `<form id="goalform" class="form">
+        <label>Grow the watch fund to<input name="goal" inputmode="decimal" value="${goal || ""}" placeholder="$ e.g. 50,000"></label>
+        <div class="actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`, (root) => {
+      const f = $("#goalform", root); setTimeout(() => f.goal.focus(), 60);
+      f.addEventListener("submit", (e) => { e.preventDefault(); F.goal = f.goal.value.trim() ? amt(f.goal.value) : ""; save(); closeSheet(); render(); });
+    }));
+    $("#fund-fix").addEventListener("click", () => openSheet("Correct cash", `<form id="fixform" class="form">
+        <p class="muted">The app thinks there's <strong>${money0(cash)}</strong> cash in the fund. If that's off, enter what's really there and it'll be corrected from today.</p>
+        <label>Cash in the fund right now<input name="cash" inputmode="decimal" placeholder="$" required></label>
+        <div class="actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">Save</button></div>
+        <hr><button type="button" class="btn small danger" id="fund-reset">Start the fund over</button></form>`, (root) => {
+      const f = $("#fixform", root); setTimeout(() => f.cash.focus(), 60);
+      f.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const d = amt(f.cash.value) - cash;
+        if (Math.abs(d) >= 0.01) { F.entries.push({ id: uid(), kind: "adj", date: today(), amount: d, note: "" }); save(); }
+        closeSheet(); render(); toast("Cash corrected");
+      });
+      $("#fund-reset", root).addEventListener("click", async () => {
+        if (!(await ask("Start the watch fund over? Its history, paybacks and goal are cleared. Your watches aren't touched.", { ok: "Start over", danger: true }))) return;
+        const old = db.funds; delete db.funds; save(); closeSheet(); render();
+        toast("Watch fund cleared", { action: { label: "Undo", fn: () => { db.funds = old; save(); render(); } } });
+      });
+    }));
+  }
+  function fundChart(pts) {
+    const W = 640, H = 200, padL = 52, padR = 12, padT = 14, padB = 26;
+    let max = Math.max(...pts.map((p) => p.v)), min = Math.min(0, ...pts.map((p) => p.v));
+    if (max === min) max = min + 1;
+    const x = (i) => padL + (i * (W - padL - padR)) / Math.max(1, pts.length - 1);
+    const y = (v) => padT + ((max - v) / (max - min)) * (H - padT - padB);
+    const line = pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ");
+    const every = Math.ceil(pts.length / 8);
+    let out = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Watch fund total by month">`;
+    [max, (max + min) / 2, min].forEach((t) => { out += `<line class="grid" x1="${padL}" x2="${W - padR}" y1="${y(t)}" y2="${y(t)}"/><text class="axis" x="${padL - 6}" y="${y(t) + 4}" text-anchor="end">${esc(compact(t))}</text>`; });
+    out += `<path class="fund-area" d="${line} L${x(pts.length - 1)},${y(min)} L${x(0)},${y(min)} Z"/><path class="fund-line" d="${line}"/>`;
+    pts.forEach((p, i) => {
+      out += `<circle class="fund-dot" cx="${x(i)}" cy="${y(p.v)}" r="3.5"><title>${esc(monthName(p.m))}: ${esc(money0(p.v))}</title></circle>`;
+      if ((pts.length - 1 - i) % every === 0) out += `<text class="axis" x="${x(i)}" y="${H - 8}" text-anchor="middle">${esc(monthName(p.m, "short"))}</text>`;
+    });
+    return out + "</svg>";
+  }
+  /* Take out / put in / pay back — or edit one you already logged. */
+  function fundEntry(kind, ex) {
+    const F = db.funds, isNew = !ex;
+    const e = ex || { kind, date: today(), amount: "", note: "", payBack: true, due: "" };
+    kind = e.kind;
+    const owed = fundOwed().total;
+    if (isNew && kind === "back") e.amount = owed;
+    const title = { out: "Take money out", in: "Put money in", back: "Pay the fund back", adj: "Cash correction" }[kind];
+    openSheet(title, `<form id="fundform" class="form">
+        <label>Amount<input name="amount" inputmode="decimal" value="${e.amount === "" ? "" : num(e.amount)}" placeholder="$" required></label>
+        ${kind === "out" ? `<div class="qa-type" role="group" aria-label="Pay it back?">
+            <button type="button" data-pb="1" aria-pressed="${e.payBack ? "true" : "false"}">I'll pay it back</button>
+            <button type="button" data-pb="0" aria-pressed="${e.payBack ? "false" : "true"}">Paying myself</button></div>` : ""}
+        ${kind === "back" && owed ? `<p class="muted">You owe ${money0(owed)}.</p>` : ""}
+        <label>${kind === "out" ? "What for" : "Note"}<input name="note" value="${esc(e.note)}" placeholder="${kind === "out" ? "e.g. emergency, car repair" : "optional"}"></label>
+        ${kind === "out" ? `<div id="due-wrap" ${e.payBack ? "" : "hidden"}><label>Pay back by <span class="muted">(optional)</span><input type="date" name="due" value="${esc(e.due || "")}"></label>
+          <div class="chips">${[[7, "1 week"], [14, "2 weeks"], [30, "1 month"]].map(([n, t]) => `<button type="button" class="chip" data-days="${n}">${t}</button>`).join("")}</div></div>` : ""}
+        <label>Date<input type="date" name="date" value="${esc(e.date)}"></label>
+        <div class="actions">
+          ${isNew ? "" : `<button type="button" class="btn danger" id="fe-del">Delete</button>`}
+          <button type="button" class="btn" data-close>Cancel</button>
+          <button type="submit" class="btn primary">Save</button>
+        </div></form>`, (root) => {
+      const f = $("#fundform", root);
+      let pb = !!e.payBack;
+      $$("[data-pb]", root).forEach((b) => b.addEventListener("click", () => {
+        pb = b.dataset.pb === "1";
+        $$("[data-pb]", root).forEach((x) => x.setAttribute("aria-pressed", String((x.dataset.pb === "1") === pb)));
+        $("#due-wrap", root).hidden = !pb;
+      }));
+      $$("[data-days]", root).forEach((b) => b.addEventListener("click", () => { f.due.value = addDays(+b.dataset.days); }));
+      if (isNew) setTimeout(() => f.amount.focus(), 60);
+      f.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        const a = kind === "adj" ? num(f.amount.value) : Math.abs(amt(f.amount.value));
+        if (!a) { toast("Enter an amount"); return; }
+        const rec = { kind, amount: a, note: f.note.value.trim(), date: f.date.value || today() };
+        if (kind === "out") Object.assign(rec, { payBack: pb, due: pb ? f.due.value : "" });
+        if (isNew) F.entries.push({ id: uid(), created: new Date().toISOString(), ...rec });
+        else Object.assign(ex, rec);
+        save(); closeSheet(); render();
+        toast(isNew ? (kind === "out" ? (pb ? `Logged — you owe the fund ${money0(fundOwed().total)}` : "Logged") : kind === "back" ? (fundOwed().total ? `Paid back — ${money0(fundOwed().total)} left to go` : "All paid back") : "Logged") : "Saved");
+      });
+      $("#fe-del", root)?.addEventListener("click", () => {
+        const i = F.entries.indexOf(ex); F.entries.splice(i, 1); save(); closeSheet(); render();
+        toast("Deleted", { action: { label: "Undo", fn: () => { F.entries.splice(i, 0, ex); save(); render(); } } });
+      });
+    });
+  }
+
   /* ---------- Add / edit form ---------- */
 
   const CONDITIONS = ["New / unworn", "Excellent", "Very good", "Good", "Fair", "Needs service"];
@@ -2892,7 +3116,7 @@
         if (!choice) return;
         const replace = choice === "replace";
         if (replace) {
-          db = { ...blank(), watches: data.watches, wishlist: data.wishlist || [], comps: data.comps || [], refLooks: data.refLooks || {}, business: data.business || {}, settings: { ...blank().settings, ...(data.settings || {}) } };
+          db = { ...blank(), watches: data.watches, wishlist: data.wishlist || [], funds: data.funds, comps: data.comps || [], refLooks: data.refLooks || {}, business: data.business || {}, settings: { ...blank().settings, ...(data.settings || {}) } };
           try { await mediaDB.clear(); } catch {}
         } else {
           const ids = new Set(db.watches.map((w) => w.id));
@@ -2940,7 +3164,7 @@
     });
     $("#wipe").addEventListener("click", async () => {
       if (!(await ask("Erase all watches, comps, photos and videos?\n\nYou can restore them from this page for 30 days.", { ok: "Erase everything", danger: true, typed: "ERASE" }))) return;
-      try { localStorage.setItem(UNDO_KEY, JSON.stringify({ at: new Date().toISOString(), watches: db.watches, wishlist: db.wishlist, comps: db.comps, refLooks: db.refLooks })); }
+      try { localStorage.setItem(UNDO_KEY, JSON.stringify({ at: new Date().toISOString(), watches: db.watches, wishlist: db.wishlist, comps: db.comps, refLooks: db.refLooks, funds: db.funds })); }
       catch { await ask("Couldn't keep a restorable copy on this device, so nothing was erased. Export a backup first, then try again.", { buttons: [{ label: "OK", value: true, kind: "primary" }] }); return; }
       db = { ...blank(), business: db.business, settings: db.settings };
       save(); render();
@@ -2964,6 +3188,7 @@
     const wids = new Set(db.wishlist.map((x) => x.id));
     db.wishlist.push(...(u.wishlist || []).filter((x) => !wids.has(x.id)));
     db.refLooks = { ...(u.refLooks || {}), ...db.refLooks };
+    if (u.funds && !db.funds) db.funds = u.funds;
     save();
     try { localStorage.removeItem(UNDO_KEY); } catch {}
     render();

@@ -140,7 +140,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   left: 0; right: 0; bottom: 0;
   z-index: 10;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   background: color-mix(in srgb, var(--surface) 94%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -149,10 +149,10 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 }
 .tabs a {
   display: flex; flex-direction: column; align-items: center; gap: 2px;
-  padding: 9px 4px 8px;
+  padding: 9px 2px 8px;
   text-decoration: none;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
 }
 .tabs a[aria-current="page"] { color: var(--brass); }
@@ -757,3 +757,28 @@ dialog.docview::backdrop { background: #000; }
 .qa-type button { border: 0; background: var(--surface); color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; padding: 7px 12px; cursor: pointer; }
 .qa-type button + button { border-left: 1px solid var(--line); }
 .qa-type button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
+
+/* Watch fund */
+.card.owed { border-color: color-mix(in srgb, #c48a1a 55%, var(--line)); background: color-mix(in srgb, #f3c45a 12%, var(--surface)); margin: 12px 0; }
+.card.owed.late { border-color: color-mix(in srgb, var(--neg, #b3261e) 55%, var(--line)); background: color-mix(in srgb, #e0675e 10%, var(--surface)); }
+.owed-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.owed .label, .fund-goal .label { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em; }
+.owed-amt { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.owed-list { display: grid; gap: 4px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; }
+.owed-item { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.fund-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+.fund-actions .btn { flex: 1 1 auto; justify-content: center; }
+.fund-goal { margin-bottom: 12px; }
+.goal-amt { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.goal-amt .muted { font-size: 14px; font-weight: 500; }
+.goal-bar { height: 10px; border-radius: 99px; background: var(--line); overflow: hidden; margin: 10px 0 6px; }
+.goal-bar span { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #2f8f5b, #45b07a); }
+.fund-goal p { margin: 0; font-size: 13px; }
+.chart .fund-line { fill: none; stroke: var(--bar-on); stroke-width: 2.5; stroke-linejoin: round; }
+.chart .fund-area { fill: var(--bar-on); opacity: 0.1; }
+.chart .fund-dot { fill: var(--bar-on); }
+.funds-setup p { margin-top: 0; }
+.fund-list .item.static { cursor: default; opacity: 0.75; }
+.fund-list .right { font-weight: 700; white-space: nowrap; }
+.fund-list .item { grid-template-columns: 1fr auto; padding: 10px 14px; }
+.fund-list .item .title { font-size: 14px; font-weight: 600; font-family: var(--sans); }
