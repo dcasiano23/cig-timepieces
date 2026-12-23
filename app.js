@@ -5,8 +5,8 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "3.1";
-  const WHATS_NEW = "Watchlist now has its own tab, separate from your inventory. Quick add only adds to stock when you say bought.";
+  const APP_VERSION = "3.2";
+  const WHATS_NEW = "Sold watches in your inventory now show your cost, what you sold it for, and your profit at a glance.";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -711,7 +711,7 @@
         <div class="ref">${esc(w.ref || "No reference")}</div>
         <div class="meta">${esc(configText(w))}</div>
         <div class="wcard-foot">
-          ${isSold(w) ? `<span>${signed(p)}</span><span class="muted">${money0(w.sellPrice)}</span>` : `<span class="num"><strong>${money0(costBasis(w))}</strong></span><span class="muted">${days != null && days >= 0 ? days + "d" : ""}</span>`}
+          ${isSold(w) ? `<span class="foot-profit">${signed(p)}<small>profit</small></span><span class="foot-split"><span><small>Cost</small> ${money0(costBasis(w))}</span><span><small>Sold</small> ${money0(w.sellPrice)}</span></span>` : `<span class="num"><strong>${money0(costBasis(w))}</strong></span><span class="muted">${days != null && days >= 0 ? days + "d" : ""}</span>`}
         </div>
       </div>
     </button>`;

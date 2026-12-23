@@ -299,6 +299,11 @@ h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .wcard .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
 .wcard-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; font-size: 14px; font-weight: 700; }
 .wcard-foot .muted { font-weight: 500; font-size: 12px; }
+.wcard-foot { align-items: center; }
+.foot-profit { display: grid; line-height: 1.15; font-size: 15px; }
+.foot-profit small, .foot-split small { font-size: 10px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted, #8a8172); }
+.foot-split { display: grid; justify-items: end; gap: 1px; font-size: 12px; font-weight: 600; line-height: 1.25; white-space: nowrap; }
+.foot-split small { margin-right: 3px; }
 
 /* ---------- Rows ---------- */
 
