@@ -65,7 +65,7 @@ window.QuickAdd = (() => {
     "them", "him", "her", "my", "his", "their", "who", "that", "this", "ebay", "chrono24", "instagram", "facebook", "marketplace",
     "dealer", "unworn", "mint", "excellent", "new", "condition", "venmo", "insured", "fedex", "ups", "usps", "shipped", "watch",
     "asking", "ask", "asks", "wants", "want", "follow", "up", "target", "offer", "offered", "next", "week", "listed", "has", "had",
-    "selling", "budget", "max", "maybe", "about", "around", "call", "text", "tomorrow", "link", "but", "if", "so", "says", "said"]);
+    "selling", "budget", "max", "maybe", "about", "around", "call", "text", "tomorrow", "link", "but", "if", "so", "says", "said", "naked", "only", "head", "mm", "no", "used", "preowned", "pre-owned", "just", "i"]);
   /* Model names said without the brand: "the Datejust 41", "a Seamaster". */
   const MODELS = [
     ["submariner", "Rolex"], ["sub date", "Rolex"], ["sub", "Rolex"], ["datejust", "Rolex"], ["daytona", "Rolex"], ["gmt-master", "Rolex"], ["gmt master", "Rolex"],
@@ -82,11 +82,23 @@ window.QuickAdd = (() => {
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
   /* Split a block of text into one entry per line or sentence. */
+  /* New line or ";" = new watch. Dictation adds periods, so "Omega Planet Ocean. Naked 45 mm. $1900." stays ONE watch;
+     a sentence only starts a new watch when it opens like one ("Bought…", "Sold…", "Watch…"). */
+  const STARTS = /^(?:(?:and|also|then)\s+)?(?:i\s+)?(?:just\s+)?(?:bought|sold|purchased?|picked\s+up|got|grabbed|acquired|copped|flipped|paid|watch(?:list)?|remember|want|follow[\s-]?up|interested)\b/i;
   function split(text) {
-    return String(text || "")
-      .split(/\n|;|\.\s+(?=[A-Z])/)
-      .map((s) => s.trim().replace(/\.$/, ""))
-      .filter((s) => /[a-z0-9]/i.test(s));
+    const out = [];
+    for (const line of String(text || "").split(/\n|;/)) {
+      let cur = "";
+      for (const part of line.split(/(?<=\.)\s+/)) {
+        const p = part.trim();
+        if (!p) continue;
+        if (cur && STARTS.test(p)) { out.push(cur); cur = p; }
+        else cur = cur ? `${cur} ${p}` : p;
+      }
+      if (cur) out.push(cur);
+    }
+    // Periods between sentences become commas so each part still reads on its own.
+    return out.map((s) => s.trim().replace(/\.$/, "").replace(/\.\s+/g, ", ")).filter((s) => /[a-z0-9]/i.test(s));
   }
 
   /* What iPhone dictation does to spoken prices:
@@ -231,6 +243,7 @@ window.QuickAdd = (() => {
 
     /* Box & papers, condition, payment, platform. */
     for (const [re, v] of SETS) { const m = t.match(re); if (m) { f.set = v; t = t.replace(re, blank); break; } }
+    { const m = t.match(/\b(\d{2}(?:\.\d)?)\s*(?:mm|millimet(?:er|re)s?)\b/i); if (m) { f.caseInfo = `${m[1]} mm`; t = t.replace(m[0], blank); } }
     for (const [re, v] of CONDITIONS) { const m = t.match(re); if (m) { f.condition = v; t = t.replace(re, blank); break; } }
     for (const [re, v] of PAYMENTS) {
       const m = re.exec(t);
@@ -341,9 +354,9 @@ window.QuickAdd = (() => {
       out.brand = v;
       const rest = lower.slice(skip ? i + k.length + 2 : i + 1).split(/\s+/);
       const words = [];
-      for (const w of rest) {
-        // A 2-digit number belongs to the model ("Datejust 41", "Black Bay 58"); a year or price ends it.
-        const size = /^\d{2}$/.test(w) && words.length;
+      for (const [j, w] of rest.entries()) {
+        // A 2-digit number belongs to the model ("Datejust 41", "Black Bay 58"); a year, price or "45 mm" ends it.
+        const size = /^\d{2}$/.test(w) && words.length && !/^mm\b/.test(rest[j + 1] || "");
         if (!w || STOP.has(w) || (/^\d/.test(w) && !size) || (/\d/.test(w) && w.length >= 5)) break;
         words.push(w.replace(/[.,!?]+$/, ""));
         if (words.length >= 4) break;
@@ -358,7 +371,7 @@ window.QuickAdd = (() => {
       if (info) {
         if (info.brand) f.brand = info.brand;
         if (info.model) f.model = info.model;
-        if (info.caseInfo) f.caseInfo = info.caseInfo;
+        if (info.caseInfo && !f.caseInfo) f.caseInfo = info.caseInfo;
         if (info.ref && normRef(info.ref) === normRef(f.ref)) f.ref = info.ref;
       }
     }

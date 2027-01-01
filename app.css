@@ -791,3 +791,6 @@ dialog.docview::backdrop { background: #000; }
 .fund-list .item.repaid .fund-status, .fund-list .item.repaid .right { color: var(--good); }
 .fund-actions .btn[data-fe="back"] { background: var(--bad); border-color: var(--bad); color: #fff; }
 .card.owed .label { font-weight: 800; color: var(--bad); }
+.qa-item.qa-flash { animation: qaflash 1.6s ease; }
+@keyframes qaflash { 0%, 60% { box-shadow: 0 0 0 3px #e0a526; border-color: #e0a526; } 100% { box-shadow: none; } }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }

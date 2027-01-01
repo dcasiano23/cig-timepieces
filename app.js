@@ -5,8 +5,8 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "3.5";
-  const WHATS_NEW = "Saving is sturdier: if anything goes wrong, the app now tells you what happened instead of just not saving.";
+  const APP_VERSION = "3.6";
+  const WHATS_NEW = "Quick add fixed for talking: periods no longer split one watch into two, and Save always tells you if something needs a tap.";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -2458,6 +2458,7 @@
           if (e.kind === "unsure") {
             head = `${esc(label(f).replace("Untitled watch", "") || wishGuessTitle(e) || "Watch")}${f.ref ? ` <span class="muted">${esc(f.ref)}</span>` : ""}`;
             warn = "Did you buy this, or is it one to buy later? Tap one.";
+            add("Price", moneyTxt(f.buyPrice ?? f.ask ?? f.target)); add("Set", f.set); add("Case", f.caseInfo);
           } else if (e.kind === "wish") {
             if (f.ask === undefined && f.buyPrice !== undefined) f.ask = f.buyPrice;
             head = `<span class="qa-kind wish">Watchlist</span> ${esc(label(f).replace("Untitled watch", "") || wishGuessTitle(e) || "Watch to follow up")}${f.ref ? ` <span class="muted">${esc(f.ref)}</span>` : ""}`;
@@ -2467,7 +2468,7 @@
           } else if (e.kind === "buy") {
             if (f.buyPrice === undefined && (f.target !== undefined || f.ask !== undefined)) f.buyPrice = f.target ?? f.ask;
             head = `<span class="qa-kind buy">Bought</span> ${esc(label(f))}${f.ref ? ` <span class="muted">${esc(f.ref)}</span>` : ""}`;
-            add("Paid", moneyTxt(f.buyPrice)); add("Extra", moneyTxt(f.extraCosts)); add("From", f.buyFrom); add("Serial", f.serial);
+            add("Paid", moneyTxt(f.buyPrice)); add("Extra", moneyTxt(f.extraCosts)); add("From", f.buyFrom); add("Serial", f.serial); add("Case", f.caseInfo);
             add("Year", f.year); add("Set", f.set); add("Condition", f.condition); add("Paid by", f.buyPayment); add("Date", e.date && fmtDate(e.date));
             if (!f.brand && !f.model && !f.ref) warn = "I couldn't tell which watch — add the reference or the brand and model.";
             ready++;
@@ -2510,7 +2511,9 @@
           if (low.length) warn = `${low.map((k) => money0(f[k])).join(" and ")} looks low for a watch — check the amount before saving.${warn ? " " + warn : ""}`;
           return `<div class="qa-item">${toggle}${head ? `<div class="qa-head">${head}</div>` : ""}${chips.length ? `<div class="qa-chips">${chips.join("")}</div>` : ""}${picker}${warn ? `<div class="qa-warn">${esc(warn)}</div>` : ""}</div>`;
         }).join("");
-        saveBtn.disabled = !entries.length || ready !== entries.length;
+        // Save never silently does nothing: if a watch still needs an answer, tapping it points you there.
+        saveBtn.disabled = !entries.length;
+        saveBtn.dataset.waiting = ready !== entries.length ? "1" : "";
         saveBtn.textContent = entries.length > 1 ? `Save ${entries.length}` : "Save";
         $$("[data-pick]", box).forEach((s) => s.addEventListener("change", () => { choices[entries[+s.dataset.pick].raw] = s.value; draw(); }));
         $$("[data-kind]", box).forEach((b) => b.addEventListener("click", () => { kinds[entries[+b.dataset.i].raw] = b.dataset.kind; draw(); }));
@@ -2521,6 +2524,14 @@
       if (!draft) setTimeout(() => ta.focus(), 60);
 
       saveBtn.addEventListener("click", () => {
+        if (saveBtn.dataset.waiting) {
+          const item = $$(".qa-item", box).find((el) => el.querySelector(".qa-warn") && (el.querySelector('.qa-type [aria-pressed="true"]') === null || el.querySelector("select")?.value === ""));
+          const target = item || $(".qa-item", box);
+          target?.scrollIntoView({ behavior: "smooth", block: "center" });
+          target?.classList.remove("qa-flash"); void target?.offsetWidth; target?.classList.add("qa-flash");
+          toast(target?.querySelector("select") ? "Pick which watch you sold first (highlighted)." : "Tap “I bought it” or “Watchlist” on the highlighted watch first.");
+          return;
+        }
         const before = JSON.stringify(db.watches);
         const now = new Date().toISOString();
         const str = (v) => (v == null ? "" : String(v));
