@@ -5,8 +5,8 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "3.6";
-  const WHATS_NEW = "Quick add fixed for talking: periods no longer split one watch into two, and Save always tells you if something needs a tap.";
+  const APP_VERSION = "3.7";
+  const WHATS_NEW = "What you owe the watch fund now shows only in the Funds tab.";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -549,7 +549,6 @@
         </div>
       </div>
 
-      ${owedCardHTML(true)}
       ${followUpsHTML()}
       <div class="stats">
         <div class="card stat hero">
