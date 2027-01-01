@@ -5,8 +5,8 @@
   "use strict";
 
   const KEY = "watch-ledger.v1";
-  const APP_VERSION = "3.4";
-  const WHATS_NEW = "Funds: no pay-back dates. Anything you owe the fund shows in red until it's paid back, then turns green.";
+  const APP_VERSION = "3.5";
+  const WHATS_NEW = "Saving is sturdier: if anything goes wrong, the app now tells you what happened instead of just not saving.";
   const CAT = window.WatchCatalog;
   const DOCS = window.WatchDocs;
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -28,11 +28,12 @@
     }
   }
   function save() {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(db));
-    } catch {
-      toast("Could not save on this device — export a backup now.");
-    }
+    const data = JSON.stringify(db);
+    try { localStorage.setItem(KEY, data); return true; } catch {}
+    // Storage full: drop the saved market-price lookups (they re-download) and try again.
+    try { Object.keys(localStorage).filter((k) => k.startsWith("live:")).forEach((k) => localStorage.removeItem(k)); localStorage.setItem(KEY, data); return true; } catch {}
+    toast("This phone's storage for the app is full, so that change couldn't be saved. Export a backup under Business, then send Claude a screenshot.", { ms: 12000 });
+    return false;
   }
   /* Built-in branding. Anything entered under Business overrides it. */
   const DEFAULT_BIZ = { name: "CIG Timepieces" };
@@ -492,8 +493,19 @@
   window.addEventListener("hashchange", route);
 
   function render() {
-    ({ dashboard: renderDashboard, inventory: renderInventory, watchlist: renderWatchlist, funds: renderFunds, market: renderMarket, settings: renderSettings })[ui.tab]();
+    // A drawing problem on one screen must never stop a save from finishing.
+    try { ({ dashboard: renderDashboard, inventory: renderInventory, watchlist: renderWatchlist, funds: renderFunds, market: renderMarket, settings: renderSettings })[ui.tab](); }
+    catch (err) { reportError(err); }
   }
+  function reportError(err) {
+    const msg = String(err?.message || err || "unknown error").slice(0, 160);
+    console.error(err);
+    if (reportError.last === msg && Date.now() - reportError.at < 4000) return;
+    reportError.last = msg; reportError.at = Date.now();
+    try { toast(`Something went wrong (${msg}). Your data is safe — send Claude a screenshot of this.`, { ms: 12000 }); } catch {}
+  }
+  window.addEventListener("error", (e) => reportError(e.error || e.message));
+  window.addEventListener("unhandledrejection", (e) => reportError(e.reason));
 
   function renderBrand() {
     const b = biz();
@@ -2368,13 +2380,14 @@
         try {
           for (const pid of removed) await removeMedia(id, pid);
           const files = pending.filter((p) => p.kind === "photo").map((p) => p.file), vids = pending.filter((p) => p.kind === "video").map((p) => p.file);
-          if (files.length) await addFiles(id, files, undefined, "photo");
-          if (vids.length) await addFiles(id, vids, undefined, "video");
+          const slow = (p) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("slow")), 45000))]);
+          if (files.length) await slow(addFiles(id, files, undefined, "photo"));
+          if (vids.length) await slow(addFiles(id, vids, undefined, "video"));
           pending.forEach((p) => p.url && URL.revokeObjectURL(p.url));
         } catch { toast("Watch saved, but some files couldn't be stored on this device."); }
         render();
         toast(isNew ? "Watch saved" : data.status === "sold" && !isSold(w) ? "Marked sold" : "Saved");
-        showWatch(id);
+        try { showWatch(id); } catch (err) { closeSheet(); reportError(err); }
       });
       if (isNew && !w.ref) f.ref.focus();
       else if (sell) f.sellPrice.focus();
